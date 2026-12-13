@@ -325,3 +325,24 @@ details.fam>summary small{display:block;font-size:12.5px;margin-top:2px}
 .sdf{display:flex;justify-content:flex-end;padding:8px 12px 10px;border-top:1px dashed var(--line)}
 .dpill.all{color:var(--acc);border-color:var(--acc2);border-style:solid;font-family:var(--sans)}
 details[data-k=sem]>.card{margin-bottom:8px}
+
+/* ---------- [v1.0.3] ritmo e previsão ---------- */
+.seg.sub{margin:0 0 12px}
+.rcf .seg{margin-bottom:10px;box-shadow:none}
+.kl{display:block;font-size:12.5px;font-weight:600;color:var(--mut);margin:4px 0 8px}
+.kl input,.kl select{margin-top:5px;font-size:16px;font-weight:400}
+.rcf .note{margin:0}
+.big{font:600 28px/1.1 var(--serif);color:var(--acc)}
+.wk{display:flex;align-items:flex-end;gap:5px;height:86px;padding-top:16px;margin:10px 0 4px;border-bottom:1px solid var(--line2)}
+.wk>div{flex:1;height:100%;display:flex;align-items:flex-end;justify-content:center}
+.wk i{position:relative;display:block;width:100%;max-width:28px;min-height:2px;background:var(--acc);border-radius:3px 3px 0 0}
+.wk i small{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);font:10.5px var(--mono);color:var(--mut)}
+.wk .cur i{background:var(--amb)}
+.wkx{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--mut)}
+.rtv{flex:none;font:600 12.5px var(--mono);color:var(--acc)}
+.lr .sp{font:15px/1.3 var(--serif)!important}
+.chip.ok{background:var(--accb);color:var(--acc);margin:0}
+.chip.neu{background:var(--card2);color:var(--mut);margin:0}
+.fcb{background:var(--accb);color:var(--acc);border-radius:12px;padding:9px 12px;font-size:13px;line-height:1.4;margin:8px 0 10px}
+.fcb.bad{background:var(--redb);color:var(--red)}
+.card.cd .fcb{margin:10px 0 2px}

@@ -13,7 +13,7 @@
 //                           11. CLIQUES, DIGITAÇÃO E INÍCIO
 // =====================================================================
 
-const VERSAO = "1.0.2";
+const VERSAO = "1.0.3";
 const CHAVE = "agenda-pesquisa-dados";   // onde os dados ficam guardados neste aparelho
 
 // =====================================================================
@@ -40,7 +40,8 @@ const byN = (a, b) => a.n.localeCompare(b.n, "pt");
 // cores dos modelos (os tons ficam no style.css: --c-verde, --b-verde...)
 const COR = { verde: "Verde", azul: "Azul", roxo: "Roxo", laranja: "Laranja", ambar: "Âmbar", vermelho: "Vermelho", cinza: "Cinza" };
 // nível do táxon a que o modelo se aplica
-const LV = { s: "Espécie", g: "Gênero", f: "Família", "": "Qualquer nível" };
+// [v1.0.3] "n" = tarefa sem táxon (reunião, coleta, triagem geral): a janela não pergunta "Em quê"
+const LV = { s: "Espécie", g: "Gênero", f: "Família", "": "Qualquer nível", n: "Sem táxon (reunião, coleta…)" };
 
 // =====================================================================
 // 2. DADOS
@@ -78,6 +79,9 @@ function fix() {
   delete S.sc;
   if (!S.mz) { S.mz = 1; if (!S.esc.length) S.esc.push({ id: uid(), n: "Trabalho", pat: "MMMMNNFFFF", ref: "2026-11-23", pos: 7, on: 1 }); }
   if (!Array.isArray(S.mu)) S.mu = [];   // [v1.0.1] dias de museu
+  // [v1.0.3] modelos de tarefas sem táxon (entram uma vez; dá para editar ou excluir em Mais)
+  if (!S.mv) { S.mv = 1; [["Reunião", "cinza", ""], ["Coleta", "ambar", "local"], ["Triagem geral", "laranja", "grupo"]].forEach(([n, c, ex]) => { if (!S.md.some(m => m.n.toLowerCase() === n.toLowerCase())) S.md.push({ id: uid(), n, c, lv: "n", ex }); }); }
+  S.cfg = Object.assign({ rs: 8, rm: "a", re: "" }, S.cfg);   // [v1.0.3] ritmo: semanas da média, modo (a automático, e pela escala) e escala usada
   S.cfg = Object.assign({ fer: 1, rep: 1 }, S.cfg);
 }
 let S = null;
@@ -323,6 +327,7 @@ function oTx(id) {
   const P = S.tk.filter(t => t.tx === id && !t.dn).sort(ord), D = S.tk.filter(t => t.tx === id && t.dn).sort((a, b) => (b.dc || "").localeCompare(a.dc || ""));
   const rk = { f: "Família", g: "Gênero", s: "Espécie" }[x.r], ch = { f: "+ Gênero", g: "+ Espécie" }[x.r];
   openM(`<h3 class="txh">${txNome(x, 1)}</h3><p class="note">${rk}${x.r !== "f" ? " · " + esc(txFam(x)) : ""}${x.r === "f" ? " · " + pl(filhos(id).length, "gênero", "gêneros") : x.r === "g" ? " · " + pl(filhos(id).length, "espécie", "espécies") : ""}</p>`
+    + prevH(id)
     + `<div class="flb">A fazer (${P.length})</div>` + (P.length ? `<div class="card tl">${P.map(t => linha(t)).join("")}</div>` : `<p class="note">Nenhuma tarefa a fazer.</p>`) + (P.length ? `<p class="fnote">Toque na data ao lado de cada tarefa para mudar.</p>` : "")
     + (D.length ? `<details class="rt"><summary class="flb">Feitas (${D.length})</summary><div class="card tl">${D.map(t => linha(t)).join("")}</div></details>` : "")
     + `<div class="r"><button class="pri" data-a="ntx" data-i="${id}">Nova tarefa</button>${ch ? `<button class="sec" data-a="addC" data-i="${id}">${ch}</button>` : ""}</div>`
@@ -339,7 +344,88 @@ function txSave(x, v, r, p) {
 }
 
 // =====================================================================
-// 8. ABA CONTAGEM (contagem regressiva, só do que você incluir)
+// 7b. RITMO E PREVISÃO [v1.0.3]
+// Conta só as tarefas ligadas a um táxon (reuniões, coletas e afins ficam de fora).
+//   ritmo de cada tipo de tarefa = quantas você conclui num dia em que faz aquele tipo
+//   dias por semana = dias com alguma tarefa feita ÷ semanas da média (Contagem › Ritmo)
+//   previsão: os táxons com tarefas a fazer entram numa fila (pela data mais cedo; sem data por último)
+//   e o tempo vai somando; a data sai dos dias por semana (automático) ou das folgas da escala
+//   que não são dia de museu (pela escala)
+// =====================================================================
+const nf1 = x => (Math.round(x * 10) / 10).toLocaleString("pt-BR");
+const rKey = t => t.md || "livre";
+function ritmo() {
+  const N = Math.max(1, Math.min(52, Math.round(+S.cfg.rs) || 8)), td = today(), a = addD(td, -7 * N + 1);
+  const F = S.tk.filter(t => t.dn && t.dc && t.dc >= a && t.dc <= td && t.tx), dias = new Set(F.map(t => t.dc)), M = {};
+  F.forEach(t => { const k = rKey(t); (M[k] = M[k] || { n: 0, d: new Set() }).n++; M[k].d.add(t.dc); });
+  const Rt = {}; Object.keys(M).forEach(k => { Rt[k] = M[k].n / M[k].d.size; });
+  const W = []; for (let i = N - 1; i >= 0; i--) { const s0 = addD(td, -7 * i - 6), s1 = addD(td, -7 * i); W.push({ a: s0, n: new Set(F.filter(t => t.dc >= s0 && t.dc <= s1).map(t => t.dc)).size }); }
+  return { N, M, Rt, geral: dias.size ? F.length / dias.size : 1, nd: dias.size, dpw: dias.size / N, ok: dias.size >= 3, W, modo: S.cfg.rm === "e" ? "e" : "a" };
+}
+const tt = (t, R) => 1 / (R.Rt[rKey(t)] || R.geral);   // dias de trabalho de uma tarefa (tipo nunca feito: média geral)
+const escR = () => S.esc.find(e => e.id === S.cfg.re) || S.esc[0];
+const dispo = ds => { const e = escR(); return !!(e && e.pat && e.ref && escDia(e, ds) === "F" && !isMu(ds)); };   // folga e não é museu
+// data em que D dias de trabalho terminam, contando de hoje
+function fcData(D, R) {
+  const need = Math.max(1, Math.ceil(D - 1e-9));
+  if (R.modo === "e") { let c = 0, d = today(); for (let i = 0; i < 1500; i++, d = addD(d, 1)) if (dispo(d) && ++c >= need) return d; return ""; }
+  return R.dpw ? addD(today(), Math.max(0, Math.ceil(need / R.dpw * 7) - 1)) : "";
+}
+// dias disponíveis de hoje até ds
+function dispAte(ds, R) { if (ds < today()) return 0; if (R.modo === "e") { let c = 0; for (let d = today(); d <= ds; d = addD(d, 1)) if (dispo(d)) c++; return c; } return (diff(today(), ds) + 1) / 7 * R.dpw; }
+// fila de previsão: um item por táxon com tarefas a fazer
+function fila(R) {
+  const G = {}; S.tk.forEach(t => { if (!t.dn && txG(t.tx)) (G[t.tx] = G[t.tx] || []).push(t); });
+  const L = Object.keys(G).map(id => { const T = G[id]; return { x: txG(id), n: T.length, D: T.reduce((a, t) => a + tt(t, R), 0), d0: T.map(t => t.d || "9999").sort()[0] }; });
+  L.sort((a, b) => a.d0.localeCompare(b.d0) || txFull(a.x).localeCompare(txFull(b.x)));
+  let acc = 0; L.forEach(i => { acc += i.D; i.acc = acc; i.fc = fcData(acc, R); });
+  return L;
+}
+// previsão de um táxon e dos que estão dentro dele
+function prevTx(id, R, Q) {
+  const ids = [id]; for (let i = 0; i < ids.length; i++) filhos(ids[i]).forEach(y => ids.push(y.id));
+  const I = Q.filter(q => ids.includes(q.x.id)); if (!I.length) return null;
+  const last = I.reduce((m, q) => q.acc > m.acc ? q : m, I[0]);
+  return { n: I.reduce((a, q) => a + q.n, 0), D: I.reduce((a, q) => a + q.D, 0), acc: last.acc, fc: last.fc };
+}
+// linha de previsão na página do táxon
+function prevH(id) {
+  const R = ritmo(), x = txG(id); if (!R.ok) return "";
+  const pv = prevTx(id, R, fila(R)); if (!pv) return "";
+  const pr = x.r === "g" ? "pronto" : "pronta";
+  return `<div class="fcb">Faltam ${pl(pv.n, "tarefa", "tarefas")} · ≈ ${pl(Math.ceil(pv.D), "dia", "dias")} de trabalho · ${pv.fc ? `${pr} ≈ ${fmtL(pv.fc)}` : "sem data prevista"} no ritmo atual</div>`;
+}
+// aviso da contagem ligada a um táxon: fecha ou não fecha?
+function cdPrev(c, R, Q) {
+  const x = txG(c.tx); if (!x || !R.ok) return "";
+  const pv = prevTx(x.id, R, Q), nm = txNome(x, 1);
+  if (!pv) return `<div class="fcb">Nada a fazer em ${nm} ✓</div>`;
+  const disp = dispAte(c.d, R);
+  if (pv.fc && pv.fc <= c.d) return `<div class="fcb">No ritmo atual, o que falta em ${nm} (${pl(pv.n, "tarefa", "tarefas")}) fica pronto ≈ ${fmtL(pv.fc)}: folga de ${pl(diff(pv.fc, c.d), "dia", "dias")}.</div>`;
+  const sem = (diff(today(), c.d) + 1) / 7;
+  return `<div class="fcb bad">No ritmo atual, o que falta em ${nm} (${pl(pv.n, "tarefa", "tarefas")}) fica pronto ≈ ${pv.fc ? fmtL(pv.fc) + "/" + pv.fc.slice(2, 4) : "?"}: não fecha. Precisa de ≈ ${pl(Math.ceil(pv.acc), "dia", "dias")} de trabalho (contando o que vem antes na fila); até lá há ≈ ${R.modo === "e" ? pl(disp, "folga livre", "folgas livres") : nf1(disp) + " dias de trabalho"}${R.modo === "a" && sem > 0 ? ` (seria preciso ≈ ${nf1(Math.ceil(pv.acc) / sem)} dias por semana)` : ""}.</div>`;
+}
+// subaba Contagem › Ritmo
+function vRit() {
+  const R = ritmo(), e = escR();
+  let h = `<div class="card pad rcf"><div class="seg">${[["a", "Automático"], ["e", "Pela escala"]].map(([k, l]) => `<button class="${R.modo === k ? "on" : ""}" data-a="rmo" data-i="${k}">${l}</button>`).join("")}</div>`
+    + `<label class="kl">Semanas para a média<input type="number" min="1" max="52" data-a="rsem" value="${R.N}"></label>`
+    + (R.modo === "e" ? (S.esc.length > 1 ? `<label class="kl">Escala<select data-a="resc">${S.esc.map(x => `<option value="${x.id}"${e && x.id === e.id ? " selected" : ""}>${esc(x.n)}</option>`).join("")}</select></label>` : "")
+      + `<p class="note">${e && e.pat ? `Pela escala: contam como disponíveis as folgas (F) de “${esc(e.n)}” que não são dia de museu.` : "Configure uma escala em Mais › Calendário para usar esta opção."}</p>`
+      : `<p class="note">Automático: usa quantos dias por semana você concluiu tarefas, na média das últimas ${pl(R.N, "semana", "semanas")}.</p>`) + `</div>`;
+  if (!R.ok) return h + `<div class="empty sm">Ainda aprendendo o seu ritmo.<br><small>A previsão aparece com pelo menos 3 dias de tarefas feitas (ligadas a um táxon) nas últimas ${pl(R.N, "semana", "semanas")}. Até agora: ${pl(R.nd, "dia", "dias")}.</small></div>`;
+  const mx = Math.max(1, ...R.W.map(w => w.n));
+  h += `<div class="grp">Dias com tarefas feitas</div><div class="card pad"><div><span class="big">${nf1(R.dpw)}</span> <small>dias por semana (últimas ${pl(R.N, "semana", "semanas")})</small></div>`
+    + `<div class="wk">${R.W.map((w, i) => `<div class="${i === R.W.length - 1 ? "cur" : ""}"><i style="height:${Math.round(w.n / mx * 100)}%">${w.n ? `<small>${w.n}</small>` : ""}</i></div>`).join("")}</div><div class="wkx"><span>${fmt(R.W[0].a)}</span><span>últimos 7 dias</span></div>`;
+  if (R.modo === "e") { let c = 0; for (let d = today(), i = 0; i < 56; i++, d = addD(d, 1)) if (dispo(d)) c++; h += `<p class="note">Pela escala: ≈ ${nf1(c / 8)} dias disponíveis por semana nas próximas 8 semanas.</p>`; }
+  h += `</div><div class="grp">Ritmo por tarefa</div><div class="card">${Object.keys(R.M).map(k => ({ k, n: k === "livre" ? "Texto livre" : (mdG(k) || { n: "(modelo excluído)" }).n })).sort((a, b) => a.n.localeCompare(b.n, "pt")).map(({ k, n }) => `<div class="lr"><span class="g1"><b>${esc(n)}</b><small>${R.M[k].n} em ${pl(R.M[k].d.size, "dia", "dias")}</small></span><span class="rtv">${nf1(R.Rt[k])} por dia</span></div>`).join("")}</div><p class="note">Tipos de tarefa ainda não feitos usam a média geral: ${nf1(R.geral)} tarefas por dia.</p>`;
+  const Q = fila(R);
+  h += `<div class="grp">Previsão (na ordem das datas)</div>` + (Q.length ? `<div class="card">${Q.map(q => `<div class="lr" data-a="otx" data-i="${q.x.id}"><span class="g1"><b class="sp">${txNome(q.x, 1)}</b><small>faltam ${q.n} · ≈ ${pl(Math.ceil(q.D), "dia", "dias")}</small></span><span class="chip ${q.fc ? "ok" : "neu"}">${q.fc ? "≈ " + fmtL(q.fc) : "sem previsão"}</span></div>`).join("")}</div>` : `<div class="empty sm">Nenhuma tarefa ligada a táxon a fazer.</div>`);
+  return h;
+}
+
+// =====================================================================
+// 8. ABA CONTAGEM (contagem regressiva, só do que você incluir) · [v1.0.3] subaba Ritmo
 // =====================================================================
 const FM = { ymd: "Anos, meses e dias", md: "Meses e dias", d: "Só dias" };
 const cdT = c => new Date(c.d + "T" + (c.h || "23:59") + ":00");
@@ -359,12 +445,17 @@ function cdText(c) {
 }
 const cdSt = c => { const ms = cdT(c) - new Date(); return ms < 0 ? "late" : ms < 7 * 864e5 ? "soon" : ""; };
 function vCd() {
-  return S.cd.slice().sort((a, b) => cdT(a) - cdT(b)).map(c => `<div class="card cd" data-a="ecd" data-i="${c.id}"><b>${esc(c.n)}</b><div class="cdn ${cdSt(c)}" data-cd="${c.id}">${cdText(c)}</div><small>${fmtL(c.d)}/${c.d.slice(0, 4)}${c.h ? " às " + esc(c.h) : ""}</small>${c.nt ? `<div class="note">${esc(c.nt)}</div>` : ""}</div>`).join("")
-    || '<div class="empty">Nenhuma contagem ainda.<br><small>Toque no + para criar (qualificação, submissão de artigo, defesa…).</small></div>';
+  const seg = `<div class="seg sub">${[["cd", "Contagens"], ["rt", "Ritmo"]].map(([k, l]) => `<button class="${(V.cdt || "cd") === k ? "on" : ""}" data-a="cdt" data-i="${k}">${l}</button>`).join("")}</div>`;
+  if (V.cdt === "rt") return seg + vRit();
+  const R = ritmo(), Q = S.cd.some(c => c.tx) && R.ok ? fila(R) : [];
+  return seg + (S.cd.slice().sort((a, b) => cdT(a) - cdT(b)).map(c => { const x = txG(c.tx); return `<div class="card cd" data-a="ecd" data-i="${c.id}"><b>${esc(c.n)}</b><div class="cdn ${cdSt(c)}" data-cd="${c.id}">${cdText(c)}</div><small>${fmtL(c.d)}/${c.d.slice(0, 4)}${c.h ? " às " + esc(c.h) : ""}${x ? " · ligada a: " + txNome(x, 1) : ""}</small>${c.nt ? `<div class="note">${esc(c.nt)}</div>` : ""}${x ? cdPrev(c, R, Q) : ""}</div>`; }).join("")
+    || '<div class="empty">Nenhuma contagem ainda.<br><small>Toque no + para criar (qualificação, submissão de artigo, defesa…).</small></div>');
 }
-const cdForm = [{ k: "n", l: "Nome" }, { k: "d", l: "Data", t: "date" }, { k: "h", l: "Hora (opcional)", t: "time" }, { k: "fm", l: "Formato", t: "sel", o: Object.values(FM) }, { k: "hz", l: "Mostrar horas quando faltar menos de (dias; 0 = nunca)", t: "number" }, { k: "nt", l: "Notas", t: "area" }];
-const cdSave = (c, v) => Object.assign(c, { n: v.n, d: v.d, h: v.h, fm: Object.keys(FM).find(k => FM[k] === v.fm) || "ymd", hz: Math.max(0, +v.hz || 0), nt: v.nt });
-setInterval(() => { if (V.tab === "cd") document.querySelectorAll("[data-cd]").forEach(e => { const c = S.cd.find(x => x.id === e.dataset.cd); if (c) { e.textContent = cdText(c); e.className = "cdn " + cdSt(c); } }); }, 20000);
+// [v1.0.3] a contagem pode ser ligada a uma família ou a um gênero (mostra se o que falta fecha a tempo)
+const cdTxO = () => [["", "(nenhum)"]].concat(S.tx.filter(x => x.r === "f").sort(byN).flatMap(f => [[f.id, f.n]].concat(filhos(f.id).sort(byN).map(g => [g.id, f.n + " › " + g.n]))));
+const cdForm = () => [{ k: "n", l: "Nome" }, { k: "d", l: "Data", t: "date" }, { k: "h", l: "Hora (opcional)", t: "time" }, { k: "fm", l: "Formato", t: "sel", o: Object.values(FM) }, { k: "hz", l: "Mostrar horas quando faltar menos de (dias; 0 = nunca)", t: "number" }, { k: "tx", l: "Ligar a uma família ou gênero (opcional)", t: "sel", o: cdTxO().map(x => x[1]) }, { k: "nt", l: "Notas", t: "area" }];
+const cdSave = (c, v) => Object.assign(c, { n: v.n, d: v.d, h: v.h, fm: Object.keys(FM).find(k => FM[k] === v.fm) || "ymd", hz: Math.max(0, +v.hz || 0), tx: (cdTxO().find(x => x[1] === v.tx) || [""])[0], nt: v.nt });
+setInterval(() => { if (V.tab === "cd" && V.cdt !== "rt") document.querySelectorAll("[data-cd]").forEach(e => { const c = S.cd.find(x => x.id === e.dataset.cd); if (c) { e.textContent = cdText(c); e.className = "cdn " + cdSt(c); } }); }, 20000);
 
 // =====================================================================
 // 9. ABA MAIS: modelos, sequências, calendário, aparência, Google Drive, cópia de segurança
@@ -384,7 +475,7 @@ function vMais() {
   h += `<p class="note ver">Agenda de Pesquisa · versão ${VERSAO}<br>Dados guardados neste aparelho${typeof SY !== "undefined" && SY.on ? " e no seu Google Drive" : ""}.</p>`;
   return h;
 }
-const mdForm = [{ k: "n", l: "Nome" }, { k: "c", l: "Cor", t: "cor" }, { k: "lv", l: "Em que nível de táxon", t: "sel", o: Object.values(LV) }, { k: "ex", l: "Campo extra (opcional): o nome do campo", ph: "posição, seção, lâmina…" }, { k: "x", l: "O nível filtra as sugestões de táxon ao criar a tarefa. O campo extra aparece na tarefa para você completar (ex.: “Fotografar habitus · posição: lateral”).", t: "note" }];
+const mdForm = [{ k: "n", l: "Nome" }, { k: "c", l: "Cor", t: "cor" }, { k: "lv", l: "Em que nível de táxon", t: "sel", o: Object.values(LV) }, { k: "ex", l: "Campo extra (opcional): o nome do campo", ph: "posição, seção, lâmina…" }, { k: "x", l: "O nível filtra as sugestões de táxon ao criar a tarefa; “Sem táxon” serve para reuniões, coletas e triagens gerais (não pergunta o táxon e não entra no ritmo). O campo extra aparece na tarefa para você completar (ex.: “Fotografar habitus · posição: lateral”).", t: "note" }];
 function mdSave(m, v) { if (!v.n) { toast("Informe o nome"); return false; } return Object.assign(m, { n: v.n, c: v.c || "verde", lv: Object.keys(LV).find(k => LV[k] === v.lv) || "", ex: v.ex }); }
 // editor de sequência (etapas em ordem, mudadas com ▲ ▼ ✕)
 let SQ = null;
@@ -442,7 +533,7 @@ function ntR() {
   }
   const mm = seq ? mdG(t.md) : m;
   if (mm && mm.ex) h += `<label>${esc(cap1(mm.ex))}<input data-nt="ex" value="${esc(NT.ex)}"></label>`;
-  h += `<div class="flb">Em quê <small>${seq ? "(vale para todas as etapas)" : "(opcional)"}</small></div><div id="txbox">${txBox()}</div>`;
+  if (nivel() !== "n") h += `<div class="flb">Em quê <small>${seq ? "(vale para todas as etapas)" : "(opcional)"}</small></div><div id="txbox">${txBox()}</div>`;   // [v1.0.3] sem táxon: não pergunta
   if (NT.d && (escLs(NT.d).length || feriado(NT.d) || isMu(NT.d))) h += `<div class="dch">${diaChips(NT.d)}</div>`;
   if (s) {   // etapas da sequência, cada uma com a própria data
     const E = s.et.map((mid, i) => ({ x: mdG(mid), i })).filter(z => z.x);
@@ -457,6 +548,7 @@ function ntR() {
 }
 // aplica o que foi mudado na janela "Editar tarefa" (sem fechar); devolve false se faltar algo
 function ntEdita() {
+  if (nivel() === "n") { NT.tx = ""; NT.q = ""; }   // [v1.0.3] modelo sem táxon
   const [k, id] = NT.sel.split(":"), x = txG(NT.tx), txn = x ? txFull(x) : "";
   if (k === "livre" && !NT.t.trim()) { toast("Escreva a tarefa"); return false; }
   const t = S.tk.find(y => y.id === NT.id); if (!t) return false;
@@ -531,6 +623,7 @@ const A = {
   ntop() { if (!ntEdita()) return; const tx = NT.tx; save(); render(); oTx(tx); },   // salva e abre a página do táxon
   ntgo(el) { if (el.dataset.i !== NT.id) editarTarefa(el.dataset.i); },
   ntok() {
+    if (nivel() === "n") { NT.tx = ""; NT.q = ""; }   // [v1.0.3] modelo sem táxon
     const [k, id] = NT.sel.split(":"), x = txG(NT.tx), txn = x ? txFull(x) : "";
     if (!NT.id && !NT.sel) return toast("Escolha o que fazer");
     if (k === "livre" && !NT.t.trim()) return toast("Escreva a tarefa");
@@ -595,8 +688,13 @@ const A = {
     conf(`Excluir ${txFull(x)}${ids.length > 1 ? " e os " + (ids.length - 1) + " táxons dentro dele" : ""}? ${nt ? "As " + pl(nt, "tarefa ligada continua", "tarefas ligadas continuam") + ", com o nome guardado." : ""}`, "Excluir", () => rm("Táxon excluído", () => { S.tx = S.tx.filter(y => !ids.includes(y.id)); }));
   },
   // ----- contagem -----
-  addCd() { form("Nova contagem regressiva", cdForm, { fm: FM.ymd, hz: "7" }, v => { if (!v.n || !v.d) return toast("Informe o nome e a data"); S.cd.push(cdSave({ id: uid() }, v)); done("Contagem criada"); }); },
-  ecd(el) { const c = S.cd.find(x => x.id === el.dataset.i); if (!c) return; form("Editar contagem", cdForm, { n: c.n, d: c.d, h: c.h, fm: FM[c.fm], hz: String(c.hz), nt: c.nt }, v => { if (!v.n || !v.d) return toast("Informe o nome e a data"); cdSave(c, v); done(); }, () => rm("Contagem excluída", () => { S.cd = S.cd.filter(x => x !== c); })); },
+  addCd() { form("Nova contagem regressiva", cdForm(), { fm: FM.ymd, hz: "7" }, v => { if (!v.n || !v.d) return toast("Informe o nome e a data"); S.cd.push(cdSave({ id: uid() }, v)); done("Contagem criada"); }); },
+  ecd(el) { const c = S.cd.find(x => x.id === el.dataset.i); if (!c) return; form("Editar contagem", cdForm(), { n: c.n, d: c.d, h: c.h, fm: FM[c.fm], hz: String(c.hz), tx: (cdTxO().find(x => x[0] === (c.tx || "")) || ["", "(nenhum)"])[1], nt: c.nt }, v => { if (!v.n || !v.d) return toast("Informe o nome e a data"); cdSave(c, v); done(); }, () => rm("Contagem excluída", () => { S.cd = S.cd.filter(x => x !== c); })); },
+  // ----- ritmo [v1.0.3] -----
+  cdt(el) { V.cdt = el.dataset.i; render(); },
+  rmo(el) { S.cfg.rm = el.dataset.i; save(); render(); },
+  rsem(el) { S.cfg.rs = Math.max(1, Math.min(52, Math.round(+el.value) || 8)); save(); render(); },
+  resc(el) { S.cfg.re = el.value; save(); render(); },
   // ----- modelos -----
   addMd() { form("Novo modelo", mdForm, { c: "verde", lv: LV.s }, v => { const m = mdSave({ id: uid() }, v); if (m) { S.md.push(m); done("Modelo criado"); } }); },
   emd(el) {
@@ -646,7 +744,7 @@ function render() {
   const T = { hoje: vHoje, cal: vCal, tax: vTax, cd: vCd, mais: vMais };
   $("#app").innerHTML = T[V.tab]();
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.i === V.tab));
-  $("#fab").hidden = V.tab === "mais";
+  $("#fab").hidden = V.tab === "mais" || (V.tab === "cd" && V.cdt === "rt");
   if (typeof syncUI === "function") syncUI();
 }
 // redesenha sem atrapalhar quem está digitando
