@@ -13,7 +13,7 @@
 //                           11. CLIQUES, DIGITAÇÃO E INÍCIO
 // =====================================================================
 
-const VERSAO = "1.0";
+const VERSAO = "1.0.1";
 const CHAVE = "agenda-pesquisa-dados";   // onde os dados ficam guardados neste aparelho
 
 // =====================================================================
@@ -52,7 +52,8 @@ const LV = { s: "Espécie", g: "Gênero", f: "Família", "": "Qualquer nível" }
 //                   d: data, nt: nota, dn: feita?, dc: dia em que foi feita,
 //                   gr/o/iv/sqn: grupo, posição, intervalo e nome da sequência (só nas etapas)}
 //   cd  contagens  {id, n, d, h, fm, hz, nt}
-//   sc  escala     {pat: letras do ciclo, ref: data de referência, pos: dia do ciclo nessa data, on}
+//   esc escalas    [{id, n: nome, pat: letras do ciclo, ref: data de referência, pos: dia do ciclo nessa data, on}]
+//   mu  dias de museu (datas marcadas no calendário)
 //   cfg opções     {fer: feriados, rep: reprogramar etapas}
 // =====================================================================
 function novo() {
@@ -65,13 +66,18 @@ function novo() {
     v: 1, t: 0, tx: [], md: M, tk: [], cd: [],
     sq: [{ id: uid(), n: "Fluxo de lâminas", iv: 1, et: ["Dissecar", "Lâmina temporária", "Registrar lâmina temporária", "Lâmina permanente", "Registrar lâmina permanente"].map(id) },
       { id: uid(), n: "Só lâmina temporária", iv: 1, et: ["Dissecar", "Lâmina temporária", "Registrar lâmina temporária"].map(id) }],
-    sc: { pat: "", ref: "", pos: 1, on: 0 }, cfg: { fer: 1, rep: 1 }
+    esc: [], cfg: { fer: 1, rep: 1 }
   };
 }
 // completa o que faltar (dados antigos, arquivo restaurado, dados vindos do Drive)
 function fix() {
   ["tx", "md", "sq", "tk", "cd"].forEach(k => { if (!Array.isArray(S[k])) S[k] = []; });
-  S.sc = Object.assign({ pat: "", ref: "", pos: 1, on: 0 }, S.sc);
+  // [v1.0.1] várias escalas: a escala única da versão 1.0 vira "Trabalho"; sem nenhuma, entra a do trabalho
+  // (ciclo de 10 dias: 4 manhãs, 2 noites, 4 folgas; 23/11/2026 = 1ª folga). Dá para editar ou excluir.
+  if (!Array.isArray(S.esc)) { S.esc = []; if (S.sc && S.sc.pat) S.esc.push(Object.assign({ id: uid(), n: "Trabalho" }, S.sc)); }
+  delete S.sc;
+  if (!S.mz) { S.mz = 1; if (!S.esc.length) S.esc.push({ id: uid(), n: "Trabalho", pat: "MMMMNNFFFF", ref: "2026-11-23", pos: 7, on: 1 }); }
+  if (!Array.isArray(S.mu)) S.mu = [];   // [v1.0.1] dias de museu
   S.cfg = Object.assign({ fer: 1, rep: 1 }, S.cfg);
 }
 let S = null;
@@ -120,6 +126,16 @@ const ord = (a, b) => (a.d || "9").localeCompare(b.d || "9") || (a.gr && a.gr ==
 // dia em que a tarefa aparece no calendário: feita = dia em que foi feita
 const tkDia = t => t.dn ? (t.dc || t.d) : t.d;
 // empurra as etapas seguintes (ainda não feitas e com data) em n dias
+// [v1.0.1] a etapa t foi feita: a próxima vai para a data sugerida (dia em que foi feita + intervalo) e as
+// seguintes acompanham. Só vale se nenhuma etapa depois de t já estiver feita. Devolve a próxima etapa.
+function reprog(t) {
+  if (!t.gr || !S.cfg.rep || etapas(t).some(y => y.o > t.o && y.dn)) return null;
+  const nx = proxEtapa(t); if (!nx) return null;
+  const nd = addD(t.dc, t.iv || 0);
+  if (nx.d !== nd) { if (nx.d) empurra(nx, diff(nx.d, nd)); nx.d = nd; }
+  let prev = nx.d; etapas(t).forEach(y => { if (y.o > nx.o && !y.dn) { if (!y.d) y.d = addD(prev, t.iv || 0); prev = y.d; } });
+  return nx;
+}
 function empurra(t, n) { let c = 0; if (!n) return 0; etapas(t).forEach(y => { if (y.o > t.o && !y.dn && y.d) { y.d = addD(y.d, n); c++; } }); return c; }
 
 // uma linha de tarefa (Hoje, Calendário, Táxons)
@@ -134,10 +150,12 @@ function linha(t, o) {
     + (t.nt ? `<small class="ntx">${esc(t.nt)}</small>` : "") + `</div></div>`;
 }
 
-// ----- escala de trabalho -----
-// ciclo de letras (ex.: MMMMNNFFFF) a partir de uma data de referência
+// ----- escalas de trabalho -----
+// cada escala é um ciclo de letras (ex.: MMMMNNFFFF) a partir de uma data de referência
+// [v1.0.1] várias escalas; no calendário, a 1ª fica no canto direito do dia e a 2ª no esquerdo
 const ESN = { M: "manhã", T: "tarde", N: "noite", F: "folga" };
-function escL(ds) { const e = S.sc; if (!e || !e.on || !e.pat || !e.ref) return ""; const n = e.pat.length; return e.pat[(((D8(ds) - D8(e.ref) + e.pos - 1) % n) + n) % n]; }
+const escDia = (e, ds) => { const n = e.pat.length; return e.pat[(((D8(ds) - D8(e.ref) + e.pos - 1) % n) + n) % n]; };
+const escLs = ds => S.esc.filter(e => e.on && e.pat && e.ref).map(e => ({ n: e.n, l: escDia(e, ds) }));
 
 // ----- feriados -----
 // fixos (para incluir outro, acrescente ["MM-DD","Nome"] nesta lista); móveis calculados pela Páscoa
@@ -153,7 +171,26 @@ function feriados(y) {
 }
 const feriado = ds => S.cfg.fer ? feriados(+ds.slice(0, 4))[ds] || "" : "";
 // etiquetas do dia (feriado e escala)
-function diaChips(ds) { const h = feriado(ds), l = escL(ds); return (h ? `<span class="chip hol">${esc(h)}</span>` : "") + (l ? `<span class="chip esc ${l}">Escala: ${esc(ESN[l] || l)}</span>` : ""); }
+// ----- dias de museu: datas marcadas por você (tocar no dia, no calendário) -----
+const isMu = ds => S.mu.includes(ds);
+// traz os dias de museu do Diário de Pesquisa (arquivo de cópia de segurança): atividades da agenda com "museu" no nome
+function muImport(D) {
+  const L = ((D && (D.ag || (D.data && D.data.ag))) || []).filter(e => e && e.d && /museu/i.test(e.t || "")), lim = addD(today(), 400);
+  let n = 0; const add = d => { if (!isMu(d)) { S.mu.push(d); n++; } };
+  L.forEach(e => {
+    const r = e.rp;
+    if (!r || !r.f) return add(e.d);
+    const k = Math.max(1, +r.n || 1), end = r.u && r.u < lim ? r.u : lim, ex = e.ex || [], [y, m, d] = e.d.split("-").map(Number);
+    for (let i = 0; i < 2000; i++) {
+      let ds;
+      if (r.f === "d") ds = addD(e.d, i * k); else if (r.f === "w") ds = addD(e.d, i * k * 7);
+      else { const mm = r.f === "m" ? m - 1 + i * k : m - 1, yy = (r.f === "y" ? y + i * k : y) + Math.floor(mm / 12), M = ((mm % 12) + 12) % 12; if (d > new Date(yy, M + 1, 0).getDate()) continue; ds = yy + "-" + p2(M + 1) + "-" + p2(d); }
+      if (ds > end) break; if (!ex.includes(ds)) add(ds);
+    }
+  });
+  S.mu.sort(); return { n, a: L.length };
+}
+function diaChips(ds) { const h = feriado(ds); return (h ? `<span class="chip hol">${esc(h)}</span>` : "") + (isMu(ds) ? `<span class="chip mu">Museu</span>` : "") + escLs(ds).map(x => `<span class="chip esc ${x.l}">${esc(x.n)}: ${esc(ESN[x.l] || x.l)}</span>`).join(""); }
 
 // =====================================================================
 // 4. JANELAS E AVISOS
@@ -231,18 +268,18 @@ function vCal() {
   const k0 = new Date(c.y, c.m, 1).getDay(), nd = new Date(c.y, c.m + 1, 0).getDate();
   let g = ""; for (let i = 0; i < k0; i++) g += "<span></span>";
   for (let d = 1; d <= nd; d++) {
-    const ds = mm + "-" + p2(d), it = M[ds] || [], h = feriado(ds), l = escL(ds);
+    const ds = mm + "-" + p2(d), it = M[ds] || [], h = feriado(ds), L = escLs(ds);
     const dots = it.slice(0, 4).map(t => t.dn ? `<i class="dot ok"></i>` : `<i class="dot${!t.dn && ds < td ? " late" : ""}" style="--c:var(--c-${tkCor(t)})"></i>`).join("") + ((CD[ds] || []).length ? `<i class="dot cdd"></i>` : "");
-    g += `<button class="cl${h ? " hol" : (k0 + d - 1) % 7 === 0 ? " dom" : ""}${ds === td ? " td" : ""}${ds === c.d ? " sel" : ""}" data-a="agd" data-i="${ds}">${l ? `<span class="sc ${l}">${esc(l)}</span>` : ""}<b>${d}</b><span class="dots">${dots}${it.length > 4 ? "+" : ""}</span></button>`;
+    g += `<button class="cl${h ? " hol" : (k0 + d - 1) % 7 === 0 ? " dom" : ""}${isMu(ds) ? " mu" : ""}${ds === td ? " td" : ""}${ds === c.d ? " sel" : ""}" data-a="agd" data-i="${ds}">${L[0] ? `<span class="sc ${L[0].l}">${esc(L[0].l)}</span>` : ""}${L[1] ? `<span class="sc s2 ${L[1].l}">${esc(L[1].l)}</span>` : ""}<b>${d}</b><span class="dots">${dots}${it.length > 4 ? "+" : ""}</span></button>`;
   }
   const day = S.tk.filter(t => tkDia(t) === c.d).sort((a, b) => a.dn - b.dn || ord(a, b)), cds = S.cd.filter(x => x.d === c.d);
   return `<div class="r mh"><button class="sec nav" data-a="agm" data-i="-1" aria-label="Mês anterior">‹</button><b>${esc(new Date(c.y, c.m, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }))}</b><button class="sec nav" data-a="agm" data-i="1" aria-label="Próximo mês">›</button></div>`
     + `<div class="cg">${["D", "S", "T", "Q", "Q", "S", "S"].map(x => `<small>${x}</small>`).join("")}${g}</div>`
     + `<div class="r"><div class="grp g1">${esc(fmtX(c.d))}${c.d === td ? " · hoje" : ""}</div>${c.d !== td ? `<button class="lnk" data-a="agt">Ir para hoje</button>` : ""}</div>`
-    + `<div class="dch">${diaChips(c.d)}</div>`
+    + `<div class="dch">${diaChips(c.d)}</div><button class="sec mub${isMu(c.d) ? " on" : ""}" data-a="mut">${isMu(c.d) ? "✓ Dia de museu · desmarcar" : "+ Marcar como dia de museu"}</button>`
     + cds.map(x => `<div class="card cdl" data-a="ecd" data-i="${x.id}"><b>⏳ ${esc(x.n)}</b><small>Contagem regressiva</small></div>`).join("")
     + (day.length ? `<div class="card tl">${day.map(t => linha(t, {})).join("")}</div>` : `<div class="empty sm">Nada neste dia. Toque no + para criar uma tarefa nele.</div>`)
-    + `<details class="lg"><summary>Legenda</summary><p class="note">Bolinha com a cor do modelo = tarefa a fazer (com contorno vermelho: atrasada); ✓ = feita (aparece no dia em que foi feita); roxa clara = contagem regressiva. Domingos em azul; feriados com o número em vermelho. Com a escala ligada (Mais › Calendário), a letra no canto mostra o turno do dia.</p></details>`;
+    + `<details class="lg"><summary>Legenda</summary><p class="note">Bolinha com a cor do modelo = tarefa a fazer (com contorno vermelho: atrasada); ✓ = feita (aparece no dia em que foi feita); roxa clara = contagem regressiva. Domingos em azul; feriados com o número em vermelho. Faixa âmbar embaixo do dia = dia de museu (marque ou desmarque pelo botão abaixo do calendário). Com escalas ligadas (Mais › Calendário), as letras nos cantos mostram o turno do dia: a da 1ª escala no canto direito, a da 2ª no esquerdo (M manhã, T tarde, N noite, F folga). O nome de cada uma aparece embaixo do calendário, no dia escolhido.</p></details>`;
 }
 
 // =====================================================================
@@ -321,7 +358,9 @@ function vMais() {
   let h = `<div class="grp">Modelos de tarefa</div><div class="card">${S.md.map(m => `<div class="lr" data-a="emd" data-i="${m.id}"><i class="dot" style="--c:var(--c-${m.c})"></i><span class="g1"><b>${esc(m.n)}</b><small>${LV[m.lv || ""]}${m.ex ? " · campo “" + esc(m.ex) + "”" : ""}</small></span><span class="chev">›</span></div>`).join("") || '<p class="note pad">Nenhum modelo.</p>'}</div><button class="sec wide" data-a="addMd">+ Modelo</button>`;
   h += `<div class="grp">Sequências</div><div class="card">${S.sq.map(s => `<div class="lr" data-a="esq" data-i="${s.id}"><span class="sqic">⇢</span><span class="g1"><b>${esc(s.n)}</b><small>${s.et.map(id => { const m = mdG(id); return m ? esc(m.n) : ""; }).filter(Boolean).join(" → ")} · a cada ${pl(s.iv, "dia", "dias")}</small></span><span class="chev">›</span></div>`).join("") || '<p class="note pad">Nenhuma sequência.</p>'}</div><button class="sec wide" data-a="addSq">+ Sequência</button>`;
   h += `<div class="grp">Calendário</div><div class="card pad">${sw("fer", "Feriados", "Nacionais, mais 25/01, 09/07 e 20/11; Carnaval e Corpus Christi como ponto facultativo")}${sw("rep", "Reprogramar etapas", "Ao concluir uma etapa, a próxima vai para a data sugerida (dia em que foi feita + intervalo da sequência) e as seguintes acompanham")}`
-    + `<div class="lr" data-a="escf"><span class="g1"><b>Escala de trabalho</b><small>${S.sc.on && S.sc.pat ? "Ligada · ciclo " + esc(S.sc.pat) : "Desligada"}</small></span><span class="chev">›</span></div></div>`;
+    + S.esc.map((e, i) => `<div class="lr" data-a="escf" data-i="${e.id}"><span class="g1"><b>Escala: ${esc(e.n)}</b><small>${e.on && e.pat ? "Ligada · ciclo " + esc(e.pat) + (i < 2 ? " · canto " + (i ? "esquerdo" : "direito") + " do dia" : " · só embaixo do calendário") : "Desligada"}</small></span><span class="chev">›</span></div>`).join("")
+    + `<div class="lr" data-a="escf"><span class="g1"><b class="lk">+ Escala de trabalho</b></span></div></div>`
+    + `<div class="card pad"><b>Dias de museu</b><p class="note">${pl(S.mu.filter(d => d >= today()).length, "dia marcado", "dias marcados")} de hoje em diante. Para marcar, toque no dia no Calendário. Para trazer do Diário de Pesquisa: lá, salve a cópia de segurança e escolha o arquivo aqui; entram as atividades da agenda que tenham “museu” no nome.</p><label class="sec kfile">Trazer do Diário de Pesquisa<input type="file" id="muf" accept=".json,.txt,application/json,text/plain"></label></div>`;
   h += `<div class="grp">Aparência</div><div class="seg">${[["", "Automático"], ["light", "Claro"], ["dark", "Escuro"]].map(([k, l]) => `<button class="${tema === k ? "on" : ""}" data-a="tema" data-i="${k}">${l}</button>`).join("")}</div>`;
   h += `<div class="grp">Google Drive</div>${driveH()}`;
   h += `<div class="grp">Cópia de segurança</div><div class="card pad"><p class="note">Um arquivo com todos os dados, para guardar onde quiser ou passar para outro aparelho sem a conta Google.</p><div class="tools"><button class="sec" data-a="bkx">Salvar arquivo</button><label class="sec kfile">Restaurar arquivo<input type="file" id="bkf" accept=".json,application/json"></label></div></div>${outraH()}`;
@@ -339,7 +378,7 @@ function sqR() {
     + `<label>Acrescentar etapa<select data-a="sqadd"><option value="">Escolha um modelo…</option>${opts}</select></label><p class="fnote">Mudar a sequência não altera as tarefas que já foram criadas com ela.</p>`
     + `<div class="r"><button class="pri" data-a="sqok">Salvar</button>${SQ.id ? '<button class="dng" data-a="sqdel">Excluir</button>' : ""}<button class="sec" data-a="cfno">Cancelar</button></div>`);
 }
-const escForm = [{ k: "pat", l: "Ciclo: uma letra por dia (M manhã, T tarde, N noite, F folga)", ph: "MMMMNNFFFF" }, { k: "ref", l: "Uma data qualquer do ciclo", t: "date" }, { k: "pos", l: "Em que dia do ciclo cai essa data (1 = primeira letra)", t: "number" }, { k: "on", l: "Mostrar a escala no calendário", t: "chk" }];
+const escForm = [{ k: "n", l: "Nome", ph: "Trabalho" }, { k: "pat", l: "Ciclo: uma letra por dia (M manhã, T tarde, N noite, F folga)", ph: "MMMMNNFFFF" }, { k: "ref", l: "Uma data qualquer do ciclo", t: "date" }, { k: "pos", l: "Em que dia do ciclo cai essa data (1 = primeira letra)", t: "number" }, { k: "on", l: "Mostrar a escala no calendário", t: "chk" }];
 
 // =====================================================================
 // 10. NOVA TAREFA / EDITAR TAREFA
@@ -353,7 +392,7 @@ function novaTarefa(o) { o = o || {}; NT = { id: "", sel: "", t: "", ex: "", tx:
 function editarTarefa(id) {
   const t = S.tk.find(x => x.id === id); if (!t) return;
   const tx0 = txG(t.tx);
-  NT = { id, sel: t.md && mdG(t.md) ? "m:" + t.md : "livre", t: t.md && mdG(t.md) ? "" : (t.t || tkTit(t)), ex: t.ex || "", tx: tx0 ? t.tx : "", q: !tx0 && t.txn ? t.txn : "", d: t.d || "", nt: t.nt || "", sx: {}, nw: null };
+  NT = { id, sel: t.md && mdG(t.md) ? "m:" + t.md : "livre", t: t.md && mdG(t.md) ? "" : (t.t || tkTit(t)), ex: t.ex || "", tx: tx0 ? t.tx : "", q: !tx0 && t.txn ? t.txn : "", d: t.dn ? (t.dc || t.d || "") : (t.d || ""), nt: t.nt || "", sx: {}, nw: null };
   ntR();
 }
 // nível de táxon do modelo escolhido (filtra as sugestões)
@@ -381,9 +420,12 @@ function ntR() {
   h += `<div class="flb">Em quê <small>${seq ? "(vale para todas as etapas)" : "(opcional)"}</small></div><div id="txbox">${txBox()}</div>`;
   // quando
   const dc = (l, v) => `<button class="pc${NT.d === v ? " on" : ""}" data-a="ntd" data-i="${v}">${l}</button>`;
-  h += `<div class="flb">${s ? "Começa" : "Quando"}</div><div class="pick">${dc("Hoje", td)}${dc("Amanhã", addD(td, 1))}${ed && NT.d ? `<button class="pc" data-a="ntdp" data-i="1">+1 dia</button><button class="pc" data-a="ntdp" data-i="7">+1 semana</button>` : ""}${dc("Sem data", "")}</div><input type="date" class="dti" data-nt="d" value="${esc(NT.d)}">`;
-  if (NT.d && escL(NT.d) || NT.d && feriado(NT.d)) h += `<div class="dch">${diaChips(NT.d)}</div>`;
+  if (ed && t.dn)   // [v1.0.1] tarefa feita: a data é o dia em que foi feita (pode ser um dia que já passou)
+    h += `<div class="flb">Feita em</div><div class="pick">${dc("Hoje", td)}${dc("Ontem", addD(td, -1))}<button class="pc" data-a="ntdp" data-i="-1">−1 dia</button></div><input type="date" class="dti" data-nt="d" value="${esc(NT.d)}">`;
+  else h += `<div class="flb">${s ? "Começa" : "Quando"}</div><div class="pick">${dc("Hoje", td)}${dc("Amanhã", addD(td, 1))}${ed && NT.d ? `<button class="pc" data-a="ntdp" data-i="1">+1 dia</button><button class="pc" data-a="ntdp" data-i="7">+1 semana</button>` : ""}${dc("Sem data", "")}</div><input type="date" class="dti" data-nt="d" value="${esc(NT.d)}">`;
+  if (NT.d && (escLs(NT.d).length || feriado(NT.d))) h += `<div class="dch">${diaChips(NT.d)}</div>`;
   if (seq && !t.dn) h += `<p class="fnote">Mudando a data, as etapas seguintes acompanham.</p>`;
+  if (ed && t.dn) h += `<p class="fnote">A tarefa está feita: mudando a data, ela passa para esse dia no calendário${seq && S.cfg.rep ? " e a próxima etapa é reprogramada a partir dele" : ""}.</p>`;
   if (s) {   // prévia das etapas
     const E = s.et.map((mid, i) => ({ x: mdG(mid), i })).filter(z => z.x);
     h += `<div class="flb">Etapas · a cada ${pl(s.iv, "dia", "dias")}</div><div class="card sqp">${E.map(({ x, i }, j) => `<div class="lr"><span class="sqn">${j + 1}</span><span class="g1"><b>${esc(x.n)}</b>${x.ex ? `<input data-ntx="${i}" placeholder="${esc(cap1(x.ex))} (opcional)" value="${esc(NT.sx[i] || "")}">` : ""}</span><small>${NT.d ? fmtL(addD(NT.d, j * s.iv)) : "sem data"}</small></div>`).join("")}</div>`;
@@ -447,13 +489,7 @@ const A = {
     if (t.dn) { t.dn = 0; t.dc = ""; save(); render(); if (RS) RS(); return toast("Desmarcada", snap); }
     t.dn = 1; t.dc = V.tab === "cal" && !modalOn() && V.cal.d < td ? V.cal.d : td;
     let msg = "Feita ✓";
-    const nx = t.gr && S.cfg.rep ? proxEtapa(t) : null;
-    if (nx) {   // a próxima etapa vai para a data sugerida; as seguintes acompanham
-      const nd = addD(t.dc, t.iv || 0);
-      if (nx.d !== nd) { if (nx.d) empurra(nx, diff(nx.d, nd)); nx.d = nd; }
-      let prev = nx.d; etapas(t).forEach(y => { if (y.o > nx.o && !y.dn) { if (!y.d) y.d = addD(prev, t.iv || 0); prev = y.d; } });
-      msg = `Próxima etapa: ${tkTit(nx)} · ${fmtL(nx.d)}`;
-    }
+    const nx = reprog(t); if (nx) msg = `Próxima etapa: ${tkTit(nx)} · ${fmtL(nx.d)}`;
     save(); render(); if (RS) RS(); toast(msg, snap);
   },
   ntsel(el) { NT.sel = el.dataset.i; if (NT.sel === "livre") NT.ex = ""; ntR(); },
@@ -469,8 +505,14 @@ const A = {
       const d0 = t.d, keep = !x && t.txn && NT.q.trim() === t.txn;   // táxon excluído: mantém o nome guardado
       if (!t.gr) { t.md = k === "m" ? id : ""; t.t = k === "livre" ? NT.t.trim() : ""; t.tx = NT.tx; t.txn = keep ? t.txn : txn; }
       else if (t.tx !== NT.tx && !keep) etapas(t).forEach(y => { y.tx = NT.tx; y.txn = txn; });   // táxon vale para a sequência toda
-      t.ex = NT.ex.trim(); t.nt = NT.nt.trim(); t.d = NT.d;
+      t.ex = NT.ex.trim(); t.nt = NT.nt.trim();
       let msg = "Tarefa salva";
+      if (t.dn) {   // [v1.0.1] tarefa feita: a data nova é o dia em que foi feita
+        const dc0 = t.dc; t.dc = NT.d || t.dc || today(); t.d = t.dc;
+        if (t.dc !== dc0) { const nx = reprog(t); msg = "Feita em " + fmtL(t.dc) + (nx ? ` · próxima etapa: ${fmtL(nx.d)}` : ""); }
+        return done(msg);
+      }
+      t.d = NT.d;
       if (t.gr && !t.dn && d0 && NT.d && d0 !== NT.d) { const n = empurra(t, diff(d0, NT.d)); if (n) msg = "Salva · " + pl(n, "etapa seguinte também mudou", "etapas seguintes também mudaram"); }
       return done(msg);
     }
@@ -517,6 +559,7 @@ const A = {
   // ----- calendário -----
   agm(el) { const c = V.cal, d = new Date(c.y, c.m + (+el.dataset.i), 1); c.y = d.getFullYear(); c.m = d.getMonth(); c.d = iso(d); render(); },
   agd(el) { V.cal.d = el.dataset.i; render(); },
+  mut() { const d = V.cal.d; if (isMu(d)) S.mu = S.mu.filter(x => x !== d); else { S.mu.push(d); S.mu.sort(); } save(); render(); },   // [v1.0.1]
   agt() { const s = today(); V.cal = { y: +s.slice(0, 4), m: +s.slice(5, 7) - 1, d: s }; render(); },
   // ----- táxons -----
   otx(el) { oTx(el.dataset.i); },
@@ -564,13 +607,16 @@ const A = {
   sqdel() { const s = sqG(SQ.id); conf(`Excluir a sequência “${s.n}”? As tarefas já criadas com ela continuam.`, "Excluir", () => rm("Sequência excluída", () => { S.sq = S.sq.filter(x => x !== s); })); },
   // ----- configurações -----
   cfg(el) { S.cfg[el.dataset.i] = el.checked ? 1 : 0; save(); },
-  escf() {
-    const e = S.sc;
-    form("Escala de trabalho", escForm, { pat: e.pat, ref: e.ref, pos: String(e.pos || 1), on: e.on || !e.pat }, v => {
+  escf(el) {   // [v1.0.1] criar ou editar uma das escalas
+    const e = S.esc.find(x => x.id === el.dataset.i);
+    form(e ? "Escala: " + e.n : "Nova escala de trabalho", escForm, e ? { n: e.n, pat: e.pat, ref: e.ref, pos: String(e.pos || 1), on: e.on } : { on: 1 }, v => {
       const p = v.pat.toUpperCase().replace(/[^A-Z]/g, "");
-      if (v.on && (!p || !v.ref)) return toast("Informe o ciclo e a data");
-      S.sc = { pat: p, ref: v.ref, pos: Math.min(p.length || 1, Math.max(1, +v.pos || 1)), on: v.on ? 1 : 0 }; done("Escala salva");
-    });
+      if (!v.n) return toast("Dê um nome à escala");
+      if (!p || !v.ref) return toast("Informe o ciclo e a data");
+      const o = { n: v.n, pat: p, ref: v.ref, pos: Math.min(p.length, Math.max(1, +v.pos || 1)), on: v.on ? 1 : 0 };
+      if (e) Object.assign(e, o); else S.esc.push(Object.assign({ id: uid() }, o));
+      done("Escala salva");
+    }, e ? () => rm("Escala excluída", () => { S.esc = S.esc.filter(x => x !== e); }) : null);
   },
   tema(el) { const t = el.dataset.i; if (t) document.documentElement.setAttribute("data-theme", t); else document.documentElement.removeAttribute("data-theme"); try { if (t) localStorage.setItem("agenda-tema", t); else localStorage.removeItem("agenda-tema"); } catch (e) { } render(); },
   bkx() { baixar("agenda-pesquisa-" + today() + ".json", JSON.stringify(S), "application/json"); toast("Arquivo salvo"); },
@@ -606,6 +652,13 @@ document.addEventListener("change", e => {
   const el = e.target, d = el.dataset;
   if (d.nt === "d") { NT.d = el.value; return ntR(); }
   if (d.nw === "g" || d.nw === "f") { NT.nw[d.nw] = el.value; $("#txbox").innerHTML = txBox(); return; }
+  if (el.id === "muf" && el.files && el.files[0]) {   // [v1.0.1] dias de museu do Diário de Pesquisa
+    const f = el.files[0]; el.value = "";
+    f.text().then(txt => { let D; try { D = JSON.parse(txt.trim()); } catch (x) { } if (!D) return toast("Arquivo não reconhecido");
+      const snap = JSON.stringify(S), r = muImport(D); save(); render();
+      toast(r.a ? pl(r.n, "dia de museu incluído", "dias de museu incluídos") : "Nenhuma atividade com “museu” no nome", r.n ? snap : null); });
+    return;
+  }
   if (el.id === "bkf" && el.files && el.files[0]) {   // restaurar arquivo
     const f = el.files[0]; el.value = "";
     f.text().then(txt => { let D; try { D = JSON.parse(txt); } catch (x) { } if (!D || !Array.isArray(D.tk)) return toast("Arquivo não reconhecido");
