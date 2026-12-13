@@ -389,3 +389,12 @@ details[data-k=sem]>.card{margin-bottom:8px}
 .atr b{display:block;font-size:15px}
 .atr small{color:var(--ambt);font-size:12.5px}
 .hfi{display:inline-block;width:.85em;height:.85em;border-radius:50%;border:1.5px solid currentColor;background:linear-gradient(90deg,currentColor 50%,transparent 50%);vertical-align:-.08em;box-sizing:border-box}
+
+/* ---------- [v1.1.1] vagas nos dias de museu ---------- */
+.cl .vg{position:absolute;left:0;right:0;bottom:5px;font:600 8.5px/1 var(--mono);color:var(--ambt)}
+.cl.mu{padding-bottom:12px}
+.r.mur{gap:6px;margin:0 0 4px}.r.mur .mub{flex:1;margin:0;font-size:13px;padding:8px 6px}
+.note.muv{margin:4px 2px 10px;font-size:12.5px}
+.cap{display:flex;align-items:center;gap:6px;padding:6px 0;border-top:1px dashed var(--line)}
+.cap b{min-width:18px;text-align:center;font:600 15px var(--mono)}
+.cap .ic{border:1px solid var(--line2);font-size:16px}
