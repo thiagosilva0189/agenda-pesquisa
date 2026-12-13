@@ -359,3 +359,33 @@ details[data-k=sem]>.card{margin-bottom:8px}
 .ordb{padding:2px 6px;font-size:12.5px;margin-left:4px}
 .r.end{justify-content:flex-end;margin:-4px 0 8px}
 .lr .g1.sp{font:15.5px/1.3 var(--serif)}
+
+/* ---------- [v1.1] várias sessões, férias, gêneros retráteis, tarefas ficando para trás ---------- */
+:root{--fe:#dff3ec;--fet:#0f6e56}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--fe:#14332a;--fet:#7fd6b8}}
+:root[data-theme="dark"]{--fe:#14332a;--fet:#7fd6b8}
+.tck.ms{border-style:dashed}
+.tck.half{display:inline-block;border-color:var(--c,var(--acc));background:linear-gradient(90deg,var(--c,var(--acc)) 50%,transparent 50%)}
+.lr .tck.half{width:20px;height:20px;margin:0}
+.tk.pt{background:var(--card2)}
+.tk.pt b{color:var(--mut)}
+.dpill.st{color:var(--mut);border-style:dotted;background:transparent;font-family:var(--sans)}
+.dot.hf{background:linear-gradient(90deg,var(--purple) 50%,transparent 50%);box-shadow:inset 0 0 0 1px var(--purple)}
+.cl.fe{background:var(--fe)}.cl.fe b{color:var(--fet)}
+.cl.fe.mu{box-shadow:inset 0 -4px 0 var(--amb)}
+.chip.fe{background:var(--fe);color:var(--fet)}
+.ps1{margin-top:12px}
+.dpill.sel{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
+.txb{gap:6px;margin-bottom:12px}.txb input{flex:1;margin:0}.txb .lnk{flex:none;font-size:13.5px}
+#txq2{margin-bottom:0}
+.txr.g{gap:6px}
+.txr.g .chv{flex:none;width:16px;color:var(--mut);font:12px var(--sans)}
+.txr.g small{flex:none;font:12px var(--mono);color:var(--mut)}
+.txr.g.op{background:var(--accb)}
+.ic.go{width:32px;height:32px;font-size:20px;color:var(--acc);margin-right:-6px}
+.tk small.lag{display:inline-block;width:auto;margin-top:4px;padding:1px 8px;border-radius:7px;background:var(--ambb);color:var(--ambt)!important;font-weight:600}
+.tk small.lag.r{background:var(--redb);color:var(--red)!important}
+.atr{display:block;width:100%;text-align:left;margin:10px 0 2px;padding:11px 14px;border:1px solid var(--amb);border-radius:14px;background:var(--ambb);color:var(--ambt);cursor:pointer}
+.atr b{display:block;font-size:15px}
+.atr small{color:var(--ambt);font-size:12.5px}
+.hfi{display:inline-block;width:.85em;height:.85em;border-radius:50%;border:1.5px solid currentColor;background:linear-gradient(90deg,currentColor 50%,transparent 50%);vertical-align:-.08em;box-sizing:border-box}

@@ -13,7 +13,7 @@
 //                           11. CLIQUES, DIGITAÇÃO E INÍCIO
 // =====================================================================
 
-const VERSAO = "1.0.5";
+const VERSAO = "1.1";
 const CHAVE = "agenda-pesquisa-dados";   // onde os dados ficam guardados neste aparelho
 
 // =====================================================================
@@ -55,6 +55,8 @@ const LV = { s: "Espécie", g: "Gênero", f: "Família", "": "Qualquer nível", 
 //   cd  contagens  {id, n, d, h, fm, hz, nt}
 //   esc escalas    [{id, n: nome, pat: letras do ciclo, ref: data de referência, pos: dia do ciclo nessa data, on}]
 //   mu  dias de museu (datas marcadas no calendário)
+//   fe  férias [{id, n, a: início, b: fim}]   ·   so  ordem das espécies
+//   [v1.1] tarefa em várias sessões: ms = 1 e ps = [datas das partes feitas]
 //   cfg opções     {fer: feriados, rep: reprogramar etapas}
 // =====================================================================
 function novo() {
@@ -80,7 +82,9 @@ function fix() {
   if (!S.mz) { S.mz = 1; if (!S.esc.length) S.esc.push({ id: uid(), n: "Trabalho", pat: "MMMMNNFFFF", ref: "2026-11-23", pos: 7, on: 1 }); }
   if (!Array.isArray(S.mu)) S.mu = [];   // [v1.0.1] dias de museu
   // [v1.0.3] modelos de tarefas sem táxon (entram uma vez; dá para editar ou excluir em Mais)
-  if (!Array.isArray(S.so)) S.so = [];   // [v1.0.5] ordem das espécies (ids), a mesma em todas as tarefas
+  if (!Array.isArray(S.so)) S.so = [];
+  if (!Array.isArray(S.fe)) S.fe = [];   // [v1.1] férias: [{id, n: nome, a: início, b: fim}]
+  if (S.cfg.at == null) S.cfg.at = 14;   // [v1.1] dias para uma tarefa sem data ser "ficando para trás"   // [v1.0.5] ordem das espécies (ids), a mesma em todas as tarefas
   if (!S.mv) { S.mv = 1; [["Reunião", "cinza", ""], ["Coleta", "ambar", "local"], ["Triagem geral", "laranja", "grupo"]].forEach(([n, c, ex]) => { if (!S.md.some(m => m.n.toLowerCase() === n.toLowerCase())) S.md.push({ id: uid(), n, c, lv: "n", ex }); }); }
   S.cfg = Object.assign({ rs: 8, rm: "a", re: "" }, S.cfg);   // [v1.0.3] ritmo: semanas da média, modo (a automático, e pela escala) e escala usada
   S.cfg = Object.assign({ fer: 1, rep: 1 }, S.cfg);
@@ -187,17 +191,33 @@ function muFim() { const b = MP && MP.back; MP = null; if (b) b(); else closeM()
 
 // uma linha de tarefa (Hoje, Calendário, Táxons)
 // o.sem = linha dentro de um grupo "Sem data" (o título é o táxon; a tarefa já está no alto do grupo)
+// o.parte = data de uma sessão (parte feita) de uma tarefa em várias sessões [v1.1]
 function linha(t, o) {
   o = o || {};
-  const td = today(), late = !t.dn && t.d && t.d < td, n = t.gr ? etapas(t).length : 0, tx = tkTx(t, 1);
+  const td = today(), late = !o.parte && !t.dn && t.d && t.d < td, n = t.gr ? etapas(t).length : 0, tx = tkTx(t, 1), ps = (t.ps || []).slice().sort();
   const tit = o.sem && tx ? tx : esc(tkTit(t));
-  const sub = [!o.sem && tx, t.ex && esc(t.ex), n && `etapa ${t.o + 1} de ${n}`].filter(Boolean).join(" · ");
-  return `<div class="tk${t.dn ? " dn" : ""}${late ? " late" : ""}" data-a="etk" data-i="${t.id}" style="--c:var(--c-${tkCor(t)})">`
-    + `<button class="tck${t.dn ? " on" : ""}" data-a="ck" data-i="${t.id}" aria-label="${t.dn ? "Desmarcar" : "Marcar como feita"}"></button>`
-    + `<div class="g1"><b>${tit}</b>${sub ? `<small>${sub}</small>` : ""}`
+  const ses = o.parte ? `<i class="hfi"></i> sessão ${ps.indexOf(o.parte) + 1}` : t.ms && ps.length ? `<i class="hfi"></i> ${pl(ps.length, "sessão feita", "sessões feitas")}` : t.ms ? '<i class="hfi"></i> várias sessões' : "";
+  const sub = [!o.sem && tx, t.ex && esc(t.ex), n && `etapa ${t.o + 1} de ${n}`, ses].filter(Boolean).join(" · ");
+  const pa = o.parte ? -1 : parada(t), at = +S.cfg.at || 14;
+  const lag = pa >= at ? `<small class="lag${pa >= 2 * at ? " r" : ""}">parada há ${pl(pa, "dia", "dias")}</small>` : o.sem && pa >= 0 ? `<small>há ${pl(pa, "dia", "dias")}</small>` : "";
+  return `<div class="tk${t.dn && !o.parte ? " dn" : ""}${o.parte ? " pt" : ""}${late ? " late" : ""}" data-a="etk" data-i="${t.id}" style="--c:var(--c-${tkCor(t)})">`
+    + (o.parte ? `<span class="tck half" aria-hidden="true"></span>` : `<button class="tck${t.dn ? " on" : ""}${t.ms && !t.dn ? " ms" : ""}" data-a="ck" data-i="${t.id}" aria-label="${t.dn ? "Desmarcar" : "Marcar como feita"}"></button>`)
+    + `<div class="g1"><b>${tit}</b>${sub ? `<small>${sub}</small>` : ""}${lag}`
     + (late ? `<small class="lt">atrasada há ${pl(diff(t.d, td), "dia", "dias")}</small>` : "")
-    + (t.nt ? `<small class="ntx">${esc(t.nt)}</small>` : "") + `</div>`
-    + dpill(t.dn ? (t.dc || t.d) : t.d, `data-dt="tk" data-i="${t.id}"`, { late, pre: t.dn ? "feita " : "" }) + `</div>`;
+    + (t.nt && !o.parte ? `<small class="ntx">${esc(t.nt)}</small>` : "") + `</div>`
+    + (o.parte ? `<span class="dpill st">parte feita</span>` : dpill(t.dn ? (t.dc || t.d) : t.d, `data-dt="tk" data-i="${t.id}"`, { late, pre: t.dn ? "feita " : "" })) + `</div>`;
+}
+// ----- [v1.1] TAREFA FICANDO PARA TRÁS -----
+// Uma tarefa sem data, ligada a um táxon, está "parada" desde que ficou disponível: quando foi criada, quando
+// a etapa anterior da sequência foi feita ou quando foi feita a última sessão. Etapas que ainda esperam uma
+// etapa anterior não contam. Aviso a partir de S.cfg.at dias (Mais › Tarefas); vermelho a partir do dobro.
+const criado = t => { const ms = parseInt(String(t.id).slice(0, -5), 36); return isFinite(ms) && ms > 1e12 ? iso(new Date(ms)) : today(); };
+function parada(t) {
+  if (t.dn || t.d || !txG(t.tx)) return -1;
+  let d = criado(t);
+  if (t.gr) { const E = etapas(t); if (E.some(y => y.o < t.o && !y.dn)) return -1; const a = E.filter(y => y.o < t.o && y.dc).map(y => y.dc).sort().pop(); if (a && a > d) d = a; }
+  const p = (t.ps || []).slice().sort().pop(); if (p && p > d) d = p;
+  return Math.max(0, diff(d, today()));
 }
 
 // ----- escalas de trabalho -----
@@ -205,7 +225,9 @@ function linha(t, o) {
 // [v1.0.1] várias escalas; no calendário, a 1ª fica no canto direito do dia e a 2ª no esquerdo
 const ESN = { M: "manhã", T: "tarde", N: "noite", F: "folga" };
 const escDia = (e, ds) => { const n = e.pat.length; return e.pat[(((D8(ds) - D8(e.ref) + e.pos - 1) % n) + n) % n]; };
-const escLs = ds => S.esc.filter(e => e.on && e.pat && e.ref).map(e => ({ n: e.n, l: escDia(e, ds) }));
+const escLs = ds => feN(ds) ? [] : S.esc.filter(e => e.on && e.pat && e.ref).map(e => ({ n: e.n, l: escDia(e, ds) }));   // [v1.1] nas férias, sem escala
+// [v1.1] férias: nome do período que inclui o dia (ou "")
+const feN = ds => { const f = (S.fe || []).find(x => x.a && x.b && x.a <= ds && ds <= x.b); return f ? f.n || "Férias" : ""; };
 
 // ----- feriados -----
 // fixos (para incluir outro, acrescente ["MM-DD","Nome"] nesta lista); móveis calculados pela Páscoa
@@ -240,7 +262,7 @@ function muImport(D) {
   });
   S.mu.sort(); return { n, a: L.length };
 }
-function diaChips(ds) { const h = feriado(ds); return (h ? `<span class="chip hol">${esc(h)}</span>` : "") + (isMu(ds) ? `<span class="chip mu">Museu</span>` : "") + escLs(ds).map(x => `<span class="chip esc ${x.l}">${esc(x.n)}: ${esc(ESN[x.l] || x.l)}</span>`).join(""); }
+function diaChips(ds) { const h = feriado(ds), fe = feN(ds); return (h ? `<span class="chip hol">${esc(h)}</span>` : "") + (fe ? `<span class="chip fe">${esc(fe)}</span>` : "") + (isMu(ds) ? `<span class="chip mu">Museu</span>` : "") + escLs(ds).map(x => `<span class="chip esc ${x.l}">${esc(x.n)}: ${esc(ESN[x.l] || x.l)}</span>`).join(""); }
 
 // =====================================================================
 // 4. JANELAS E AVISOS
@@ -316,15 +338,17 @@ function semData(L) {
 function vHoje() {
   const td = today(), am = addD(td, 1), s7 = addD(td, 7), P = S.tk.filter(t => !t.dn), by = f => P.filter(f).sort(ord);
   const at = by(t => t.d && t.d < td), hj = by(t => t.d === td), amn = by(t => t.d === am), sem = by(t => t.d > am && t.d <= s7), dep = by(t => t.d > s7), nd = by(t => !t.d);
-  const feitas = S.tk.filter(t => t.dn && t.dc === td);
+  const feitas = S.tk.filter(t => t.dn && t.dc === td), partes = S.tk.filter(t => (t.ps || []).includes(td));
+  const lim = +S.cfg.at || 14, atr = nd.filter(t => parada(t) >= lim);
   let h = `<div class="hjh"><b>${esc(fmtX(td))}</b>${diaChips(td)}</div>`;
+  if (atr.length) h += `<button class="atr" data-a="vatr"><b>${pl(atr.length, "tarefa ficando para trás", "tarefas ficando para trás")}</b><small>sem data há ${lim} dias ou mais · ver no Sem data ›</small></button>`;   // [v1.1]
   h += bloco("Atrasadas", at, { cls: "red" });
   h += hj.length ? bloco("Hoje", hj) : `<div class="grp">Hoje</div><div class="empty sm">${feitas.length ? "Tudo feito por hoje ✓" : "Nada marcado para hoje."}<br><small>Toque no + para criar uma tarefa.</small></div>`;
   h += bloco("Amanhã · " + fmt(am), amn);
   h += bloco("Próximos 7 dias", sem);
   h += retratil("dep", "Mais adiante", dep);
   h += nd.length ? `<details class="rt" data-k="sem"${V.open.sem ? " open" : ""}><summary class="grp">Sem data<small>${nd.length}</small></summary>${semData(nd)}</details>` : "";
-  h += retratil("fh", "Feitas hoje", feitas, {});
+  h += feitas.length || partes.length ? `<details class="rt" data-k="fh"${V.open.fh ? " open" : ""}><summary class="grp">Feitas hoje<small>${feitas.length + partes.length}</small></summary><div class="card tl">${feitas.map(t => linha(t)).join("")}${partes.map(t => linha(t, { parte: td })).join("")}</div></details>` : "";
   return h;
 }
 
@@ -334,22 +358,24 @@ function vHoje() {
 function vCal() {
   const c = V.cal, td = today(), M = {}, mm = c.y + "-" + p2(c.m + 1);
   S.tk.forEach(t => { const d = tkDia(t); if (d && d.slice(0, 7) === mm) (M[d] = M[d] || []).push(t); });
+  const PT = {}; S.tk.forEach(t => (t.ps || []).forEach(d => { if (d.slice(0, 7) === mm) PT[d] = (PT[d] || 0) + 1; }));   // [v1.1] sessões (partes feitas)
   const CD = {}; S.cd.forEach(x => { if (x.d && x.d.slice(0, 7) === mm) (CD[x.d] = CD[x.d] || []).push(x); });
   const k0 = new Date(c.y, c.m, 1).getDay(), nd = new Date(c.y, c.m + 1, 0).getDate();
   let g = ""; for (let i = 0; i < k0; i++) g += "<span></span>";
   for (let d = 1; d <= nd; d++) {
     const ds = mm + "-" + p2(d), it = M[ds] || [], h = feriado(ds), L = escLs(ds);
-    const dots = it.slice(0, 4).map(t => t.dn ? `<i class="dot ok"></i>` : `<i class="dot${!t.dn && ds < td ? " late" : ""}" style="--c:var(--c-${tkCor(t)})"></i>`).join("") + ((CD[ds] || []).length ? `<i class="dot cdd"></i>` : "");
-    g += `<button class="cl${h ? " hol" : (k0 + d - 1) % 7 === 0 ? " dom" : ""}${isMu(ds) ? " mu" : ""}${ds === td ? " td" : ""}${ds === c.d ? " sel" : ""}" data-a="agd" data-i="${ds}">${L[0] ? `<span class="sc ${L[0].l}">${esc(L[0].l)}</span>` : ""}${L[1] ? `<span class="sc s2 ${L[1].l}">${esc(L[1].l)}</span>` : ""}<b>${d}</b><span class="dots">${dots}${it.length > 4 ? "+" : ""}</span></button>`;
+    const dots = it.slice(0, 4).map(t => t.dn ? `<i class="dot ok"></i>` : `<i class="dot${!t.dn && ds < td ? " late" : ""}" style="--c:var(--c-${tkCor(t)})"></i>`).join("") + (PT[ds] ? `<i class="dot hf"></i>` : "") + ((CD[ds] || []).length ? `<i class="dot cdd"></i>` : "");
+    g += `<button class="cl${h ? " hol" : (k0 + d - 1) % 7 === 0 ? " dom" : ""}${feN(ds) ? " fe" : ""}${isMu(ds) ? " mu" : ""}${ds === td ? " td" : ""}${ds === c.d ? " sel" : ""}" data-a="agd" data-i="${ds}">${L[0] ? `<span class="sc ${L[0].l}">${esc(L[0].l)}</span>` : ""}${L[1] ? `<span class="sc s2 ${L[1].l}">${esc(L[1].l)}</span>` : ""}<b>${d}</b><span class="dots">${dots}${it.length > 4 ? "+" : ""}</span></button>`;
   }
-  const day = S.tk.filter(t => tkDia(t) === c.d).sort((a, b) => a.dn - b.dn || ord(a, b)), cds = S.cd.filter(x => x.d === c.d);
+  const day = S.tk.filter(t => tkDia(t) === c.d).sort((a, b) => a.dn - b.dn || ord(a, b)), cds = S.cd.filter(x => x.d === c.d), pts = S.tk.filter(t => (t.ps || []).includes(c.d));
   return `<div class="r mh"><button class="sec nav" data-a="agm" data-i="-1" aria-label="Mês anterior">‹</button><b>${esc(new Date(c.y, c.m, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }))}</b><button class="sec nav" data-a="agm" data-i="1" aria-label="Próximo mês">›</button></div>`
     + `<div class="cg">${["D", "S", "T", "Q", "Q", "S", "S"].map(x => `<small>${x}</small>`).join("")}${g}</div>`
     + `<div class="r"><div class="grp g1">${esc(fmtX(c.d))}${c.d === td ? " · hoje" : ""}</div>${c.d !== td ? `<button class="lnk" data-a="agt">Ir para hoje</button>` : ""}</div>`
     + `<div class="dch">${diaChips(c.d)}</div><button class="sec mub${isMu(c.d) ? " on" : ""}" data-a="mut">${isMu(c.d) ? "✓ Dia de museu · desmarcar" : "+ Marcar como dia de museu"}</button>${isMu(c.d) ? `<button class="sec mub psh" data-a="mupsh">⇢ Empurrar daqui em diante (+1 dia de museu)</button>` : ""}`
     + cds.map(x => `<div class="card cdl" data-a="ecd" data-i="${x.id}"><b>⏳ ${esc(x.n)}</b><small>Contagem regressiva</small></div>`).join("")
-    + (day.length ? `<div class="card tl">${day.map(t => linha(t, {})).join("")}</div>${ordBtn(day.filter(t => !t.dn)) ? `<div class="r end">${ordBtn(day.filter(t => !t.dn)).replace("↕ Ordem", "↕ Ordem das espécies")}</div>` : ""}` : `<div class="empty sm">Nada neste dia. Toque no + para criar uma tarefa nele.</div>`)
-    + `<details class="lg"><summary>Legenda</summary><p class="note">Bolinha com a cor do modelo = tarefa a fazer (com contorno vermelho: atrasada); ✓ = feita (aparece no dia em que foi feita); roxa clara = contagem regressiva. Domingos em azul; feriados com o número em vermelho. Faixa âmbar embaixo do dia = dia de museu (marque ou desmarque pelo botão abaixo do calendário). Com escalas ligadas (Mais › Calendário), as letras nos cantos mostram o turno do dia: a da 1ª escala no canto direito, a da 2ª no esquerdo (M manhã, T tarde, N noite, F folga). O nome de cada uma aparece embaixo do calendário, no dia escolhido.</p></details>`;
+    + (pts.length ? `<div class="card tl">${pts.map(t => linha(t, { parte: c.d })).join("")}</div>` : "")
+    + (day.length ? `<div class="card tl">${day.map(t => linha(t, {})).join("")}</div>${ordBtn(day.filter(t => !t.dn)) ? `<div class="r end">${ordBtn(day.filter(t => !t.dn)).replace("↕ Ordem", "↕ Ordem das espécies")}</div>` : ""}` : pts.length ? "" : `<div class="empty sm">Nada neste dia. Toque no + para criar uma tarefa nele.</div>`)
+    + `<details class="lg"><summary>Legenda</summary><p class="note">Bolinha com a cor do modelo = tarefa a fazer (com contorno vermelho: atrasada); ✓ = feita (aparece no dia em que foi feita); roxa clara = contagem regressiva. Domingos em azul; feriados com o número em vermelho. Fundo verde-água = férias (sem a letra da escala). Meia bolinha = parte feita de uma tarefa em várias sessões. Faixa âmbar embaixo do dia = dia de museu (marque ou desmarque pelo botão abaixo do calendário). Com escalas ligadas (Mais › Calendário), as letras nos cantos mostram o turno do dia: a da 1ª escala no canto direito, a da 2ª no esquerdo (M manhã, T tarde, N noite, F folga). O nome de cada uma aparece embaixo do calendário, no dia escolhido.</p></details>`;
 }
 
 // =====================================================================
@@ -358,6 +384,11 @@ function vCal() {
 // (ou pelo botão + Família). Tocar num táxon mostra as tarefas dele.
 // =====================================================================
 function txRow(x, cls) { const n = pend(x.id); return `<div class="txr ${cls}" data-a="otx" data-i="${x.id}"><span class="g1">${cls === "f" ? "Tarefas da própria família" : txNome(x, 1)}${cls === "q" ? ` <small>${esc(txSub(x))}</small>` : ""}</span>${n ? `<span class="chip">${n}</span>` : ""}</div>`; }
+// [v1.1] gênero que abre e fecha (toque na linha); › abre a página do gênero
+function genRow(g, f) {
+  const op = V.open["g:" + g.id], E = filhos(g.id), np = pend(g.id) + E.reduce((a, s) => a + pend(s.id), 0);
+  return `<div class="txr g${op ? " op" : ""}" data-a="tg" data-i="${g.id}" data-f="${f.id}"><span class="chv">${op ? "▾" : "▸"}</span><span class="g1">${txNome(g, 1)}</span><small>${E.length} ${E.length === 1 ? "sp." : "spp."}</small>${np ? `<span class="chip">${np}</span>` : ""}<button class="ic go" data-a="otx" data-i="${g.id}" aria-label="Abrir a página do gênero">›</button></div>`;
+}
 function txList() {
   const q = V.txq.trim().toLowerCase();
   if (q) { const L = S.tx.filter(x => txFull(x).toLowerCase().includes(q)).sort((a, b) => txFull(a).localeCompare(txFull(b))); return L.length ? `<div class="card">${L.map(x => txRow(x, "q")).join("")}</div>` : `<div class="empty sm">Nenhum táxon com “${esc(V.txq.trim())}”.</div>`; }
@@ -366,10 +397,10 @@ function txList() {
   return F.map(f => {
     const G = filhos(f.id).sort(byN), ns = G.reduce((a, g) => a + filhos(g.id).length, 0), np = pend(f.id) + G.reduce((a, g) => a + pend(g.id) + filhos(g.id).reduce((b, s) => b + pend(s.id), 0), 0);
     return `<details class="card fam" data-k="f:${f.id}"${V.open["f:" + f.id] ? " open" : ""}><summary><span class="g1"><b>${esc(f.n)}</b><small>${pl(G.length, "gênero", "gêneros")} · ${pl(ns, "espécie", "espécies")}${np ? " · " + pl(np, "tarefa", "tarefas") + " a fazer" : ""}</small></span></summary>`
-      + `${txRow(f, "f")}${G.map(g => txRow(g, "g") + filhos(g.id).sort((a, b) => a.nn - b.nn || byN(a, b)).map(s => txRow(s, "s")).join("")).join("")}</details>`;
+      + `${txRow(f, "f")}${G.map(g => genRow(g, f) + (V.open["g:" + g.id] ? filhos(g.id).sort((a, b) => a.nn - b.nn || byN(a, b)).map(s => txRow(s, "s")).join("") : "")).join("")}</details>`;
   }).join("");
 }
-function vTax() { return `<input type="search" id="txq2" placeholder="Buscar família, gênero ou espécie" value="${esc(V.txq)}" autocomplete="off"><div id="txl">${txList()}</div><div class="tools"><button class="sec" data-a="addF">+ Família</button></div>`; }
+function vTax() { return `<div class="r txb"><input type="search" id="txq2" placeholder="Buscar família, gênero ou espécie" value="${esc(V.txq)}" autocomplete="off"><button class="lnk" data-a="txfa">Fechar todos</button></div><div id="txl">${txList()}</div><div class="tools"><button class="sec" data-a="addF">+ Família</button></div>`; }
 // janela do táxon: tarefas a fazer e feitas
 function oTx(id) {
   const x = txG(id); if (!x) return closeM();
@@ -405,15 +436,21 @@ const nf1 = x => (Math.round(x * 10) / 10).toLocaleString("pt-BR");
 const rKey = t => t.md || "livre";
 function ritmo() {
   const N = Math.max(1, Math.min(52, Math.round(+S.cfg.rs) || 8)), td = today(), a = addD(td, -7 * N + 1);
-  const F = S.tk.filter(t => t.dn && t.dc && t.dc >= a && t.dc <= td && t.tx), dias = new Set(F.map(t => t.dc)), M = {};
+  // [v1.1] as sessões (partes feitas) contam como dias trabalhados; a tarefa conta uma vez, quando é concluída
+  const F = S.tk.filter(t => t.dn && t.dc && t.dc >= a && t.dc <= td && t.tx), P = [], M = {};
+  S.tk.forEach(t => { if (t.tx) (t.ps || []).forEach(d => { if (d >= a && d <= td) P.push({ t, d }); }); });
+  const dias = new Set(F.map(t => t.dc).concat(P.map(p => p.d)));
   F.forEach(t => { const k = rKey(t); (M[k] = M[k] || { n: 0, d: new Set() }).n++; M[k].d.add(t.dc); });
-  const Rt = {}; Object.keys(M).forEach(k => { Rt[k] = M[k].n / M[k].d.size; });
-  const W = []; for (let i = N - 1; i >= 0; i--) { const s0 = addD(td, -7 * i - 6), s1 = addD(td, -7 * i); W.push({ a: s0, n: new Set(F.filter(t => t.dc >= s0 && t.dc <= s1).map(t => t.dc)).size }); }
-  return { N, M, Rt, geral: dias.size ? F.length / dias.size : 1, nd: dias.size, dpw: dias.size / N, ok: dias.size >= 3, W, modo: S.cfg.rm === "e" ? "e" : "a" };
+  P.forEach(p => { const k = rKey(p.t); (M[k] = M[k] || { n: 0, d: new Set() }).d.add(p.d); });
+  const Rt = {}; Object.keys(M).forEach(k => { if (M[k].n) Rt[k] = M[k].n / M[k].d.size; });
+  const W = []; for (let i = N - 1; i >= 0; i--) { const s0 = addD(td, -7 * i - 6), s1 = addD(td, -7 * i); W.push({ a: s0, n: [...dias].filter(d => d >= s0 && d <= s1).length }); }
+  return { N, M, Rt, geral: dias.size && F.length ? F.length / dias.size : 1, nd: dias.size, dpw: dias.size / N, ok: dias.size >= 3, W, modo: S.cfg.rm === "e" ? "e" : "a" };
 }
-const tt = (t, R) => 1 / (R.Rt[rKey(t)] || R.geral);   // dias de trabalho de uma tarefa (tipo nunca feito: média geral)
+// dias de trabalho de uma tarefa (tipo nunca concluído: média geral); [v1.1] descontando as sessões já feitas
+const tt = (t, R) => { const b = 1 / (R.Rt[rKey(t)] || R.geral), n = (t.ps || []).length; return n ? Math.max(b * 0.25, b - n) : b; };
 const escR = () => S.esc.find(e => e.id === S.cfg.re) || S.esc[0];
-const dispo = ds => { const e = escR(); return !!(e && e.pat && e.ref && escDia(e, ds) === "F" && !isMu(ds)); };   // folga e não é museu
+// folga e não é museu; [v1.1] nas férias, só os dias de museu
+const dispo = ds => { if (feN(ds)) return isMu(ds); const e = escR(); return !!(e && e.pat && e.ref && escDia(e, ds) === "F" && !isMu(ds)); };
 // data em que D dias de trabalho terminam, contando de hoje
 function fcData(D, R) {
   const need = Math.max(1, Math.ceil(D - 1e-9));
@@ -460,14 +497,14 @@ function vRit() {
   let h = `<div class="card pad rcf"><div class="seg">${[["a", "Automático"], ["e", "Pela escala"]].map(([k, l]) => `<button class="${R.modo === k ? "on" : ""}" data-a="rmo" data-i="${k}">${l}</button>`).join("")}</div>`
     + `<label class="kl">Semanas para a média<input type="number" min="1" max="52" data-a="rsem" value="${R.N}"></label>`
     + (R.modo === "e" ? (S.esc.length > 1 ? `<label class="kl">Escala<select data-a="resc">${S.esc.map(x => `<option value="${x.id}"${e && x.id === e.id ? " selected" : ""}>${esc(x.n)}</option>`).join("")}</select></label>` : "")
-      + `<p class="note">${e && e.pat ? `Pela escala: contam como disponíveis as folgas (F) de “${esc(e.n)}” que não são dia de museu.` : "Configure uma escala em Mais › Calendário para usar esta opção."}</p>`
+      + `<p class="note">${e && e.pat ? `Pela escala: contam como disponíveis as folgas (F) de “${esc(e.n)}” que não são dia de museu. Nas férias, contam só os dias de museu.` : "Configure uma escala em Mais › Calendário para usar esta opção."}</p>`
       : `<p class="note">Automático: usa quantos dias por semana você concluiu tarefas, na média das últimas ${pl(R.N, "semana", "semanas")}.</p>`) + `</div>`;
   if (!R.ok) return h + `<div class="empty sm">Ainda aprendendo o seu ritmo.<br><small>A previsão aparece com pelo menos 3 dias de tarefas feitas (ligadas a um táxon) nas últimas ${pl(R.N, "semana", "semanas")}. Até agora: ${pl(R.nd, "dia", "dias")}.</small></div>`;
   const mx = Math.max(1, ...R.W.map(w => w.n));
   h += `<div class="grp">Dias com tarefas feitas</div><div class="card pad"><div><span class="big">${nf1(R.dpw)}</span> <small>dias por semana (últimas ${pl(R.N, "semana", "semanas")})</small></div>`
     + `<div class="wk">${R.W.map((w, i) => `<div class="${i === R.W.length - 1 ? "cur" : ""}"><i style="height:${Math.round(w.n / mx * 100)}%">${w.n ? `<small>${w.n}</small>` : ""}</i></div>`).join("")}</div><div class="wkx"><span>${fmt(R.W[0].a)}</span><span>últimos 7 dias</span></div>`;
   if (R.modo === "e") { let c = 0; for (let d = today(), i = 0; i < 56; i++, d = addD(d, 1)) if (dispo(d)) c++; h += `<p class="note">Pela escala: ≈ ${nf1(c / 8)} dias disponíveis por semana nas próximas 8 semanas.</p>`; }
-  h += `</div><div class="grp">Ritmo por tarefa</div><div class="card">${Object.keys(R.M).map(k => ({ k, n: k === "livre" ? "Texto livre" : (mdG(k) || { n: "(modelo excluído)" }).n })).sort((a, b) => a.n.localeCompare(b.n, "pt")).map(({ k, n }) => `<div class="lr"><span class="g1"><b>${esc(n)}</b><small>${R.M[k].n} em ${pl(R.M[k].d.size, "dia", "dias")}</small></span><span class="rtv">${nf1(R.Rt[k])} por dia</span></div>`).join("")}</div><p class="note">Tipos de tarefa ainda não feitos usam a média geral: ${nf1(R.geral)} tarefas por dia.</p>`;
+  h += `</div><div class="grp">Ritmo por tarefa</div><div class="card">${Object.keys(R.M).map(k => ({ k, n: k === "livre" ? "Texto livre" : (mdG(k) || { n: "(modelo excluído)" }).n })).sort((a, b) => a.n.localeCompare(b.n, "pt")).map(({ k, n }) => `<div class="lr"><span class="g1"><b>${esc(n)}</b><small>${R.M[k].n ? R.M[k].n + " em " + pl(R.M[k].d.size, "dia", "dias") : "em andamento: " + pl(R.M[k].d.size, "sessão", "sessões")}</small></span><span class="rtv">${R.Rt[k] ? nf1(R.Rt[k]) + " por dia" : "—"}</span></div>`).join("")}</div><p class="note">Tipos de tarefa ainda não feitos usam a média geral: ${nf1(R.geral)} tarefas por dia.</p>`;
   const Q = fila(R);
   h += `<div class="grp">Previsão (na ordem das datas)</div>` + (Q.length ? `<div class="card">${Q.map(q => `<div class="lr" data-a="otx" data-i="${q.x.id}"><span class="g1"><b class="sp">${txNome(q.x, 1)}</b><small>faltam ${q.n} · ≈ ${pl(Math.ceil(q.D), "dia", "dias")}</small></span><span class="chip ${q.fc ? "ok" : "neu"}">${q.fc ? "≈ " + fmtL(q.fc) : "sem previsão"}</span></div>`).join("")}</div>` : `<div class="empty sm">Nenhuma tarefa ligada a táxon a fazer.</div>`);
   return h;
@@ -517,15 +554,17 @@ function vMais() {
   h += `<div class="grp">Calendário</div><div class="card pad">${sw("fer", "Feriados", "Nacionais, mais 25/01, 09/07 e 20/11; Carnaval e Corpus Christi como ponto facultativo")}`
     + S.esc.map((e, i) => `<div class="lr" data-a="escf" data-i="${e.id}"><span class="g1"><b>Escala: ${esc(e.n)}</b><small>${e.on && e.pat ? "Ligada · ciclo " + esc(e.pat) + (i < 2 ? " · canto " + (i ? "esquerdo" : "direito") + " do dia" : " · só embaixo do calendário") : "Desligada"}</small></span><span class="chev">›</span></div>`).join("")
     + `<div class="lr" data-a="escf"><span class="g1"><b class="lk">+ Escala de trabalho</b></span></div></div>`
+    + `<div class="card pad"><b>Férias</b><p class="note">Os dias aparecem com fundo verde-água no calendário, sem a letra da escala. No Ritmo “pela escala”, contam como disponíveis só os dias de museu.</p>` + S.fe.slice().sort((a, b) => a.a.localeCompare(b.a)).map(f => `<div class="lr" data-a="fef" data-i="${f.id}"><span class="g1"><b>${esc(f.n || "Férias")}</b><small>${fmt(f.a)}/${f.a.slice(0, 4)} a ${fmt(f.b)}/${f.b.slice(0, 4)} · ${pl(diff(f.a, f.b) + 1, "dia", "dias")}</small></span><span class="chev">›</span></div>`).join("") + `<div class="lr" data-a="fef"><span class="g1"><b class="lk">+ Férias</b></span></div></div>`
     + `<div class="card pad"><b>Dias de museu</b><p class="note">${pl(S.mu.filter(d => d >= today()).length, "dia marcado", "dias marcados")} de hoje em diante. Para marcar, toque no dia no Calendário. Para trazer do Diário de Pesquisa: lá, salve a cópia de segurança e escolha o arquivo aqui; entram as atividades da agenda que tenham “museu” no nome.</p><label class="sec kfile">Trazer do Diário de Pesquisa<input type="file" id="muf" accept=".json,.txt,application/json,text/plain"></label></div>`;
+  h += `<div class="grp">Tarefas</div><div class="card pad"><label class="kl">Avisar tarefa sem data parada há (dias)<input type="number" min="1" max="365" data-a="atrd" value="${+S.cfg.at || 14}"></label><p class="note">Vale para tarefas ligadas a um táxon. A etiqueta fica âmbar a partir desse número de dias e vermelha a partir do dobro; o aviso aparece no alto do Hoje.</p></div>`;
   h += `<div class="grp">Aparência</div><div class="seg">${[["", "Automático"], ["light", "Claro"], ["dark", "Escuro"]].map(([k, l]) => `<button class="${tema === k ? "on" : ""}" data-a="tema" data-i="${k}">${l}</button>`).join("")}</div>`;
   h += `<div class="grp">Google Drive</div>${driveH()}`;
   h += `<div class="grp">Cópia de segurança</div><div class="card pad"><p class="note">Um arquivo com todos os dados, para guardar onde quiser ou passar para outro aparelho sem a conta Google.</p><div class="tools"><button class="sec" data-a="bkx">Salvar arquivo</button><label class="sec kfile">Restaurar arquivo<input type="file" id="bkf" accept=".json,application/json"></label></div></div>${outraH()}`;
   h += `<p class="note ver">Agenda de Pesquisa · versão ${VERSAO}<br>Dados guardados neste aparelho${typeof SY !== "undefined" && SY.on ? " e no seu Google Drive" : ""}.</p>`;
   return h;
 }
-const mdForm = [{ k: "n", l: "Nome" }, { k: "c", l: "Cor", t: "cor" }, { k: "lv", l: "Em que nível de táxon", t: "sel", o: Object.values(LV) }, { k: "ex", l: "Campo extra (opcional): o nome do campo", ph: "posição, seção, lâmina…" }, { k: "x", l: "O nível filtra as sugestões de táxon ao criar a tarefa; “Sem táxon” serve para reuniões, coletas e triagens gerais (não pergunta o táxon e não entra no ritmo). O campo extra aparece na tarefa para você completar (ex.: “Fotografar habitus · posição: lateral”).", t: "note" }];
-function mdSave(m, v) { if (!v.n) { toast("Informe o nome"); return false; } return Object.assign(m, { n: v.n, c: v.c || "verde", lv: Object.keys(LV).find(k => LV[k] === v.lv) || "", ex: v.ex }); }
+const mdForm = [{ k: "n", l: "Nome" }, { k: "c", l: "Cor", t: "cor" }, { k: "lv", l: "Em que nível de táxon", t: "sel", o: Object.values(LV) }, { k: "ex", l: "Campo extra (opcional): o nome do campo", ph: "posição, seção, lâmina…" }, { k: "ms", l: "Em várias sessões (cada vez que trabalhar, marca uma parte; termina quando você concluir)", t: "chk" }, { k: "x", l: "O nível filtra as sugestões de táxon ao criar a tarefa; “Sem táxon” serve para reuniões, coletas e triagens gerais (não pergunta o táxon e não entra no ritmo). O campo extra aparece na tarefa para você completar (ex.: “Fotografar habitus · posição: lateral”).", t: "note" }];
+function mdSave(m, v) { if (!v.n) { toast("Informe o nome"); return false; } return Object.assign(m, { n: v.n, c: v.c || "verde", lv: Object.keys(LV).find(k => LV[k] === v.lv) || "", ex: v.ex, ms: v.ms ? 1 : 0 }); }
 // editor de sequência (etapas em ordem, mudadas com ▲ ▼ ✕)
 let SQ = null;
 function sqR() {
@@ -535,6 +574,7 @@ function sqR() {
     + `<label>Acrescentar etapa<select data-a="sqadd"><option value="">Escolha um modelo…</option>${opts}</select></label><p class="fnote">Mudar a sequência não altera as tarefas que já foram criadas com ela.</p>`
     + `<div class="r"><button class="pri" data-a="sqok">Salvar</button>${SQ.id ? '<button class="dng" data-a="sqdel">Excluir</button>' : ""}<button class="sec" data-a="cfno">Cancelar</button></div>`);
 }
+const feForm = [{ k: "n", l: "Nome", ph: "Férias do Trabalho" }, { k: "a", l: "Início", t: "date" }, { k: "b", l: "Fim", t: "date" }];   // [v1.1]
 const escForm = [{ k: "n", l: "Nome", ph: "Trabalho" }, { k: "pat", l: "Ciclo: uma letra por dia (M manhã, T tarde, N noite, F folga)", ph: "MMMMNNFFFF" }, { k: "ref", l: "Uma data qualquer do ciclo", t: "date" }, { k: "pos", l: "Em que dia do ciclo cai essa data (1 = primeira letra)", t: "number" }, { k: "on", l: "Mostrar a escala no calendário", t: "chk" }];
 
 // =====================================================================
@@ -545,11 +585,11 @@ const escForm = [{ k: "n", l: "Nome", ph: "Trabalho" }, { k: "pat", l: "Ciclo: u
 //   nw: táxon novo sendo criado
 // =====================================================================
 let NT = null;
-function novaTarefa(o) { o = o || {}; NT = { id: "", sel: "", t: "", ex: "", tx: o.tx || "", q: "", d: o.d != null ? o.d : today(), nt: "", sx: {}, sd: {}, nw: null }; ntR(); }
+function novaTarefa(o) { o = o || {}; NT = { id: "", sel: "", t: "", ex: "", tx: o.tx || "", q: "", d: o.d != null ? o.d : today(), nt: "", sx: {}, sd: {}, nw: null, ms: 0, ps: [] }; ntR(); }
 function editarTarefa(id) {
   const t = S.tk.find(x => x.id === id); if (!t) return;
   const tx0 = txG(t.tx);
-  NT = { id, sel: t.md && mdG(t.md) ? "m:" + t.md : "livre", t: t.md && mdG(t.md) ? "" : (t.t || tkTit(t)), ex: t.ex || "", tx: tx0 ? t.tx : "", q: !tx0 && t.txn ? t.txn : "", d: t.dn ? (t.dc || t.d || "") : (t.d || ""), nt: t.nt || "", sx: {}, sd: {}, nw: null };
+  NT = { id, sel: t.md && mdG(t.md) ? "m:" + t.md : "livre", t: t.md && mdG(t.md) ? "" : (t.t || tkTit(t)), ex: t.ex || "", tx: tx0 ? t.tx : "", q: !tx0 && t.txn ? t.txn : "", d: t.dn ? (t.dc || t.d || "") : (t.d || ""), nt: t.nt || "", sx: {}, sd: {}, nw: null, ms: t.ms ? 1 : 0, ps: (t.ps || []).slice().sort() };
   ntR();
 }
 // nível de táxon do modelo escolhido (filtra as sugestões)
@@ -591,6 +631,10 @@ function ntR() {
       return `<div class="lr"><span class="sqn">${j + 1}</span><span class="g1"><b>${esc(x.n)}</b>${x.ex ? `<input data-ntx="${i}" placeholder="${esc(cap1(x.ex))} (opcional)" value="${esc(NT.sx[i] || "")}">` : ""}</span>${j ? dpill(dd, `data-dt="sx" data-i="${i}"`) : dpill(dd, 'data-dt="nt"')}</div>`;
     }).join("")}</div><p class="fnote">A 1ª etapa usa a data do alto; as outras ficam sem data até você escolher. Concluir uma etapa não muda as outras.</p>`;
   }
+  if (!s && !(t && t.dn)) {   // [v1.1] várias sessões
+    h += `<label class="sw"><span><b>Em várias sessões</b><small>cada vez que trabalhar, marca uma parte; só termina quando você concluir</small></span><input type="checkbox" data-a="ntms"${NT.ms ? " checked" : ""}><i></i></label>`;
+    if (NT.ps.length) h += `<div class="flb">Sessões feitas</div><div class="card">${NT.ps.map((d, i) => `<div class="lr"><span class="tck half" aria-hidden="true"></span><span class="g1">sessão ${i + 1}</span><small>${fmtL(d)}</small><button class="ic" data-a="psrm" data-i="${i}" aria-label="Tirar esta sessão">✕</button></div>`).join("")}</div>`;
+  }
   h += `<label>Nota (opcional)<textarea data-nt="nt" rows="2">${esc(NT.nt)}</textarea></label>`;
   h += `<div class="r"><button class="pri" data-a="ntok">${ed ? "Salvar" : "Adicionar"}</button>${ed ? '<button class="dng" data-a="ntdel">Excluir</button>' : ""}<button class="sec" data-a="cfno">Cancelar</button></div>`;
   openM(h);
@@ -605,6 +649,7 @@ function ntEdita() {
   if (!t.gr) { t.md = k === "m" ? id : ""; t.t = k === "livre" ? NT.t.trim() : ""; t.tx = NT.tx; t.txn = keep ? t.txn : txn; }
   else if (t.tx !== NT.tx && !keep) etapas(t).forEach(y => { y.tx = NT.tx; y.txn = txn; });   // táxon vale para a sequência toda
   t.ex = NT.ex.trim(); t.nt = NT.nt.trim();
+  if (!t.dn) { t.ms = NT.ms ? 1 : 0; t.ps = NT.ps.slice(); }   // [v1.1]
   if (t.dn) { t.dc = NT.d || t.dc || today(); t.d = t.dc; }   // tarefa feita: a data é o dia em que foi feita
   else t.d = NT.d;
   return true;
@@ -661,12 +706,31 @@ const A = {
     const t = S.tk.find(x => x.id === el.dataset.i); if (!t) return;
     const snap = JSON.stringify(S), td = today();
     if (t.dn) { t.dn = 0; t.dc = ""; save(); render(); if (RS) RS(); return toast("Desmarcada", snap); }
-    t.dn = 1; t.dc = V.tab === "cal" && !modalOn() && V.cal.d < td ? V.cal.d : td;
-    let msg = "Feita ✓";
-    const nx = t.gr ? proxEtapa(t) : null; if (nx) msg = `Feita ✓ · próxima etapa: ${tkTit(nx)} (${nx.d ? dRel(nx.d) : "sem data"})`;
+    const dc = V.tab === "cal" && !modalOn() && V.cal.d < td ? V.cal.d : td;
+    if (t.ms) { PS = { id: t.id, dc, nd: t.d && t.d > td ? t.d : addD(td, 1), back: RS && modalOn() ? RS : null }; return psR(); }   // [v1.1] várias sessões
+    const msg = concluir(t, dc);
     save(); render(); if (RS) RS(); toast(msg, snap);
   },
-  ntsel(el) { NT.sel = el.dataset.i; if (NT.sel === "livre") NT.ex = ""; ntR(); },
+  // [v1.1] tarefa em várias sessões: parte feita (com a próxima sessão) ou concluída
+  psd(el) { PS.nd = el.dataset.i; psR(); },
+  psok() {
+    const t = S.tk.find(x => x.id === PS.id); if (!t) return closeM();
+    const snap = JSON.stringify(S), P = PS; PS = null;
+    t.ps = [...new Set((t.ps || []).concat(P.dc))].sort(); t.d = P.nd;
+    const msg = "Parte feita · próxima sessão: " + (t.d ? dRel(t.d) : "sem data");
+    save(); render();
+    if (t.d && txG(t.tx) && muAsk(t.d, [t.id], msg, P.back)) return;
+    if (P.back) P.back(); else closeM(); toast(msg, snap);
+  },
+  psfim() {
+    const t = S.tk.find(x => x.id === PS.id); if (!t) return closeM();
+    const snap = JSON.stringify(S), P = PS; PS = null; const msg = concluir(t, P.dc);
+    save(); render(); if (P.back) P.back(); else closeM(); toast(msg, snap);
+  },
+  psno() { const b = PS && PS.back; PS = null; if (b) b(); else closeM(); },
+  ntsel(el) { NT.sel = el.dataset.i; if (NT.sel === "livre") NT.ex = ""; if (!NT.id) { const m = NT.sel.startsWith("m:") && mdG(NT.sel.slice(2)); NT.ms = m && m.ms ? 1 : 0; } ntR(); },
+  ntms(el) { NT.ms = el.checked ? 1 : 0; },
+  psrm(el) { NT.ps.splice(+el.dataset.i, 1); ntR(); },
   dpk(el) { const i = el.querySelector("input"); if (!i) return; try { i.showPicker(); } catch (e) { i.style.pointerEvents = "auto"; i.focus(); i.click(); } },   // abre o calendário
   ntclr() { NT.d = ""; ntR(); },
   ntop() { if (!ntEdita()) return; const tx = NT.tx; save(); render(); oTx(tx); },   // salva e abre a página do táxon
@@ -684,13 +748,13 @@ const A = {
     if (k === "s") {   // sequência: uma tarefa por etapa
       const s = sqG(id), gr = uid(), M = s.et.map((mid, i) => ({ mid, i })).filter(z => mdG(z.mid)); if (!M.length) return toast("Essa sequência não tem etapas");
       const ids = [];
-      M.forEach((z, j) => S.tk.push({ id: ids[ids.push(uid()) - 1], md: z.mid, t: "", ex: (NT.sx[z.i] || "").trim(), tx: NT.tx, txn, d: j ? NT.sd[z.i] || "" : NT.d, nt: j ? "" : NT.nt.trim(), dn: 0, dc: "", gr, o: j, iv: s.iv, sqn: s.n }));
+      M.forEach((z, j) => S.tk.push({ id: ids[ids.push(uid()) - 1], ms: mdG(z.mid).ms ? 1 : 0, ps: [], md: z.mid, t: "", ex: (NT.sx[z.i] || "").trim(), tx: NT.tx, txn, d: j ? NT.sd[z.i] || "" : NT.d, nt: j ? "" : NT.nt.trim(), dn: 0, dc: "", gr, o: j, iv: s.iv, sqn: s.n }));
       const msg = pl(M.length, "etapa criada", "etapas criadas"), dm = S.tk.filter(t => ids.includes(t.id) && t.d && isMu(t.d) && txG(t.tx)).map(t => t.d).sort()[0];
       if (dm) { save(); render(); if (muAsk(dm, ids, msg, null)) return; }
       return done(msg);
     }
     const nid = uid();
-    S.tk.push({ id: nid, md: k === "m" ? id : "", t: k === "livre" ? NT.t.trim() : "", ex: NT.ex.trim(), tx: NT.tx, txn, d: NT.d, nt: NT.nt.trim(), dn: 0, dc: "" });
+    S.tk.push({ id: nid, ms: NT.ms ? 1 : 0, ps: [], md: k === "m" ? id : "", t: k === "livre" ? NT.t.trim() : "", ex: NT.ex.trim(), tx: NT.tx, txn, d: NT.d, nt: NT.nt.trim(), dn: 0, dc: "" });
     if (x && NT.d && isMu(NT.d)) { save(); render(); if (muAsk(NT.d, [nid], "Tarefa criada", null)) return; }
     done("Tarefa criada");
   },
@@ -751,6 +815,20 @@ const A = {
     const at = isFinite(pos) ? S.so.slice(0, pos).filter(id => !ORD.includes(id)).length : rest.length;
     S.so = rest.slice(0, at).concat(ORD, rest.slice(at)); done("Ordem das espécies salva");
   },
+  // [v1.1] táxons: abrir e fechar gênero (os outros da família fecham), fechar todos
+  tg(el) { const k = "g:" + el.dataset.i, was = V.open[k]; filhos(el.dataset.f).forEach(g => { V.open["g:" + g.id] = 0; }); V.open[k] = was ? 0 : 1; const sc = $("#app").scrollTop; $("#txl").innerHTML = txList(); $("#app").scrollTop = sc; },
+  txfa() { Object.keys(V.open).forEach(k => { if (/^[fg]:/.test(k)) V.open[k] = 0; }); render(); },
+  // [v1.1] tarefas ficando para trás
+  vatr() { V.open.sem = 1; render(); const d = document.querySelector('details[data-k="sem"]'); if (d) d.scrollIntoView({ behavior: "smooth", block: "start" }); },
+  atrd(el) { S.cfg.at = Math.max(1, Math.min(365, Math.round(+el.value) || 14)); save(); },
+  // [v1.1] férias
+  fef(el) {
+    const f = S.fe.find(x => x.id === el.dataset.i);
+    form(f ? "Editar férias" : "Novas férias", feForm, f ? { n: f.n, a: f.a, b: f.b } : { n: "Férias" }, v => {
+      if (!v.a || !v.b) return toast("Informe o início e o fim"); if (v.b < v.a) return toast("O fim vem antes do início");
+      const o = { n: v.n || "Férias", a: v.a, b: v.b }; if (f) Object.assign(f, o); else S.fe.push(Object.assign({ id: uid() }, o)); done("Férias salvas");
+    }, f ? () => rm("Férias excluídas", () => { S.fe = S.fe.filter(x => x !== f); }) : null);
+  },
   mut() { const d = V.cal.d; if (isMu(d)) S.mu = S.mu.filter(x => x !== d); else { S.mu.push(d); S.mu.sort(); } save(); render(); },   // [v1.0.1]
   agt() { const s = today(); V.cal = { y: +s.slice(0, 4), m: +s.slice(5, 7) - 1, d: s }; render(); },
   // ----- táxons -----
@@ -779,7 +857,7 @@ const A = {
   addMd() { form("Novo modelo", mdForm, { c: "verde", lv: LV.s }, v => { const m = mdSave({ id: uid() }, v); if (m) { S.md.push(m); done("Modelo criado"); } }); },
   emd(el) {
     const m = mdG(el.dataset.i);
-    form("Editar modelo", mdForm, { n: m.n, c: m.c, lv: LV[m.lv || ""], ex: m.ex }, v => { if (mdSave(m, v)) done("Modelo salvo"); }, () => {
+    form("Editar modelo", mdForm, { n: m.n, c: m.c, lv: LV[m.lv || ""], ex: m.ex, ms: m.ms }, v => { if (mdSave(m, v)) done("Modelo salvo"); }, () => {
       const n = S.tk.filter(t => t.md === m.id).length;
       conf(`Excluir o modelo “${m.n}”?${n ? " " + pl(n, "tarefa usa", "tarefas usam") + " este modelo: continuam, com o nome como texto." : ""} Ele também sai das sequências.`, "Excluir", () => rm("Modelo excluído", () => {
         S.tk.forEach(t => { if (t.md === m.id) { t.t = m.n; t.c = m.c; t.md = ""; } });
@@ -824,6 +902,22 @@ let ORD = [];
 function ordR() {
   openM(`<h3>Ordem das espécies</h3><p class="fnote">Vale para todas as tarefas: no Sem data, no Hoje e no calendário.</p><div class="card">${ORD.map((id, i) => `<div class="lr"><span class="sqn">${i + 1}</span><span class="g1 sp">${txNome(txG(id), 1)}</span><button class="ic" data-a="ordm" data-i="${i}" data-d="-1" aria-label="Subir">▲</button><button class="ic" data-a="ordm" data-i="${i}" data-d="1" aria-label="Descer">▼</button></div>`).join("")}</div><div class="r"><button class="pri" data-a="ordok">Salvar</button><button class="sec" data-a="cfno">Cancelar</button></div>`);
 }
+// [v1.1] concluir uma tarefa (devolve o texto do aviso)
+function concluir(t, dc) {
+  t.dn = 1; t.dc = dc;
+  const nx = t.gr ? proxEtapa(t) : null;
+  return nx ? `Feita ✓ · próxima etapa: ${tkTit(nx)} (${nx.d ? dRel(nx.d) : "sem data"})` : "Feita ✓";
+}
+// [v1.1] janela da tarefa em várias sessões
+let PS = null;
+function psR() {
+  const t = S.tk.find(x => x.id === PS.id); if (!t) return closeM();
+  const n = (t.ps || []).length, td = today(), am = addD(td, 1), ou = PS.nd && PS.nd !== am;
+  const ch = (l, v) => `<button class="pc${PS.nd === v ? " on" : ""}" data-a="psd" data-i="${v}">${l}</button>`;
+  openM(`<h3>${esc(tkTit(t))}</h3><p class="note">${[tkTx(t, 1), t.ex && esc(t.ex), n && pl(n, "sessão feita", "sessões feitas")].filter(Boolean).join(" · ")}</p>`
+    + `<div class="card pad"><button class="pri wide" data-a="psok"><i class="hfi"></i> Fiz uma parte ${PS.dc === td ? "hoje" : "em " + fmtL(PS.dc)}</button><div class="flb ps1">Próxima sessão</div><div class="pick">${ch("Amanhã", am)}${dpill(ou ? PS.nd : "", 'data-dt="ps"', { txt: ou ? fmtL(PS.nd) : "Escolher dia", cls: ou ? "sel" : "" })}${ch("Sem data", "")}</div></div>`
+    + `<div class="r"><button class="sec" data-a="psfim">✓ Concluí</button><button class="lnk" data-a="psno">Cancelar</button></div>`);
+}
 // ----- desenhar a tela -----
 function render() {
   const T = { hoje: vHoje, cal: vCal, tax: vTax, cd: vCd, mais: vMais };
@@ -855,6 +949,7 @@ document.addEventListener("change", e => {
   if (d.dt) {   // [v1.0.2] data ao lado da tarefa
     if (d.dt === "nt") { NT.d = el.value; return ntR(); }
     if (d.dt === "sx") { NT.sd[d.i] = el.value; return ntR(); }
+    if (d.dt === "ps") { PS.nd = el.value; return psR(); }   // [v1.1]
     return setData(d.i, el.value);
   }
   if (d.nw === "g" || d.nw === "f") { NT.nw[d.nw] = el.value; $("#txbox").innerHTML = txBox(); return; }
@@ -872,6 +967,17 @@ document.addEventListener("change", e => {
     return;
   }
   if (d.a && (el.tagName === "INPUT" || el.tagName === "SELECT")) { const fn = A[d.a]; if (fn) fn(el); }
+});
+// [v1.1] teclado nas janelas: Esc fecha; Enter confirma (no campo de nota, Enter continua pulando linha)
+document.addEventListener("keydown", e => {
+  if (!modalOn()) return;
+  if (e.key === "Escape") { e.preventDefault(); if (MP) return muFim(); if (PS) return A.psno(); return closeM(); }
+  if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+  const el = e.target;
+  if (el.tagName === "TEXTAREA" || el.tagName === "BUTTON" || el.tagName === "SELECT") return;
+  if (el.id === "txq") { const s = $("#txs .sug"); if (s) { e.preventDefault(); s.click(); } return; }   // busca de táxon: escolhe o 1º
+  if (el.dataset && el.dataset.nw) { const b = $("#modal [data-a=nwok]"); if (b) { e.preventDefault(); b.click(); } return; }   // táxon novo
+  const b = $("#modal [data-a=cfok]") || $("#modal .pri"); if (b) { e.preventDefault(); if (el.blur) el.blur(); b.click(); }
 });
 // lembra quais partes retráteis estão abertas
 document.addEventListener("toggle", e => { const d = e.target; if (d.dataset && d.dataset.k) V.open[d.dataset.k] = d.open; }, true);
