@@ -13,7 +13,7 @@
 //                           11. CLIQUES, DIGITAÇÃO E INÍCIO
 // =====================================================================
 
-const VERSAO = "1.0.3";
+const VERSAO = "1.0.4";
 const CHAVE = "agenda-pesquisa-dados";   // onde os dados ficam guardados neste aparelho
 
 // =====================================================================
@@ -255,9 +255,17 @@ const V = { tab: "hoje", cal: null, txq: "", open: { sem: 1 } };   // o que est�
 function bloco(tit, L, o) { return L.length ? `<div class="grp${o && o.cls ? " " + o.cls : ""}">${tit}<small>${L.length}</small></div><div class="card tl">${L.map(t => linha(t, o)).join("")}</div>` : ""; }
 function retratil(k, tit, L, o) { return L.length ? `<details class="rt" data-k="${k}"${V.open[k] ? " open" : ""}><summary class="grp">${tit}<small>${L.length}</small></summary><div class="card tl">${L.map(t => linha(t, o)).join("")}</div></details>` : ""; }
 // [v1.0.2] "Sem data" agrupado por tarefa: a mesma tarefa de várias espécies fica junta, com um botão para marcar a data de todas
+// [v1.0.4] os grupos seguem a ordem do fluxo: a posição do modelo na sequência (Mais › Sequências) e,
+// para modelos fora de sequência, a ordem da lista de modelos; texto livre por último. Dentro do grupo, por táxon.
+function fluxo(t) {
+  if (!t.md) return 1e6;
+  for (let i = 0; i < S.sq.length; i++) { const j = S.sq[i].et.indexOf(t.md); if (j >= 0) return i * 100 + j; }
+  const k = S.md.findIndex(m => m.id === t.md); return 1e4 + (k < 0 ? 999 : k);
+}
 function semData(L) {
   const G = {}; L.forEach(t => { const k = t.md || "t:" + tkTit(t); (G[k] = G[k] || []).push(t); });
-  return Object.values(G).sort((a, b) => b.length - a.length || tkTit(a[0]).localeCompare(tkTit(b[0]), "pt")).map(g => {
+  Object.values(G).forEach(g => g.sort((a, b) => (tkTx(a) || "~").localeCompare(tkTx(b) || "~", "pt")));
+  return Object.values(G).sort((a, b) => fluxo(a[0]) - fluxo(b[0]) || tkTit(a[0]).localeCompare(tkTit(b[0]), "pt")).map(g => {
     if (g.length < 2) return `<div class="card tl">${linha(g[0])}</div>`;
     const spp = g.every(t => { const x = txG(t.tx); return x && x.r === "s"; });
     return `<div class="card tl sdg"><div class="sdh" style="--c:var(--c-${tkCor(g[0])})"><b>${esc(tkTit(g[0]))}</b><small>${g.length} ${spp ? "spp." : "tarefas"}</small></div>${g.map(t => linha(t, { sem: 1 })).join("")}`
