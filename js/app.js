@@ -13,7 +13,7 @@
 //                           11. CLIQUES, DIGITAÇÃO E INÍCIO
 // =====================================================================
 
-const VERSAO = "1.0.1";
+const VERSAO = "1.0.2";
 const CHAVE = "agenda-pesquisa-dados";   // onde os dados ficam guardados neste aparelho
 
 // =====================================================================
@@ -125,29 +125,36 @@ const proxEtapa = t => etapas(t).find(y => !y.dn && y.o > t.o);
 const ord = (a, b) => (a.d || "9").localeCompare(b.d || "9") || (a.gr && a.gr === b.gr ? a.o - b.o : 0);
 // dia em que a tarefa aparece no calendário: feita = dia em que foi feita
 const tkDia = t => t.dn ? (t.dc || t.d) : t.d;
-// empurra as etapas seguintes (ainda não feitas e com data) em n dias
-// [v1.0.1] a etapa t foi feita: a próxima vai para a data sugerida (dia em que foi feita + intervalo) e as
-// seguintes acompanham. Só vale se nenhuma etapa depois de t já estiver feita. Devolve a próxima etapa.
-function reprog(t) {
-  if (!t.gr || !S.cfg.rep || etapas(t).some(y => y.o > t.o && y.dn)) return null;
-  const nx = proxEtapa(t); if (!nx) return null;
-  const nd = addD(t.dc, t.iv || 0);
-  if (nx.d !== nd) { if (nx.d) empurra(nx, diff(nx.d, nd)); nx.d = nd; }
-  let prev = nx.d; etapas(t).forEach(y => { if (y.o > nx.o && !y.dn) { if (!y.d) y.d = addD(prev, t.iv || 0); prev = y.d; } });
-  return nx;
+// [v1.0.2] as etapas não andam mais em fila: cada uma tem a própria data (concluir uma não muda as outras)
+
+// ----- data ao lado da tarefa: um toque abre o calendário do celular -----
+const dRel = ds => { const td = today(); return ds === td ? "hoje" : ds === addD(td, 1) ? "amanhã" : ds === addD(td, -1) ? "ontem" : fmtL(ds); };
+// o: {pre: texto antes ("feita "), late: atrasada, txt: texto fixo, cls}
+function dpill(ds, attrs, o) {
+  o = o || {};
+  return `<button type="button" class="dpill${ds ? "" : " nd"}${o.late ? " late" : ""}${o.cls ? " " + o.cls : ""}" data-a="dpk">${esc(o.txt || (ds ? (o.pre || "") + dRel(ds) : "sem data"))}<input type="date" tabindex="-1" value="${esc(ds || "")}" ${attrs}></button>`;
 }
-function empurra(t, n) { let c = 0; if (!n) return 0; etapas(t).forEach(y => { if (y.o > t.o && !y.dn && y.d) { y.d = addD(y.d, n); c++; } }); return c; }
+// muda a data de uma ou mais tarefas (ids separados por vírgula); tarefa feita: muda o dia em que foi feita
+function setData(ids, v) {
+  const snap = JSON.stringify(S), L = ids.split(",").map(id => S.tk.find(x => x.id === id)).filter(Boolean);
+  L.forEach(t => { if (t.dn) { if (v) { t.dc = v; t.d = v; } } else t.d = v; });
+  save(); render(); if (RS && modalOn()) RS();
+  toast(L.length > 1 ? pl(L.length, "tarefa", "tarefas") + ": " + (v ? fmtL(v) : "sem data") : v ? "Data: " + fmtL(v) : "Sem data", snap);
+}
 
 // uma linha de tarefa (Hoje, Calendário, Táxons)
+// o.sem = linha dentro de um grupo "Sem data" (o título é o táxon; a tarefa já está no alto do grupo)
 function linha(t, o) {
   o = o || {};
-  const td = today(), late = !t.dn && t.d && t.d < td, n = t.gr ? etapas(t).length : 0;
-  const sub = [tkTx(t, 1), t.ex && esc(t.ex), n && `etapa ${t.o + 1} de ${n}`, o.dia && t.d && !t.dn && fmtL(t.d), o.dia && t.dn && t.dc && "feita " + fmt(t.dc)].filter(Boolean).join(" · ");
+  const td = today(), late = !t.dn && t.d && t.d < td, n = t.gr ? etapas(t).length : 0, tx = tkTx(t, 1);
+  const tit = o.sem && tx ? tx : esc(tkTit(t));
+  const sub = [!o.sem && tx, t.ex && esc(t.ex), n && `etapa ${t.o + 1} de ${n}`].filter(Boolean).join(" · ");
   return `<div class="tk${t.dn ? " dn" : ""}${late ? " late" : ""}" data-a="etk" data-i="${t.id}" style="--c:var(--c-${tkCor(t)})">`
     + `<button class="tck${t.dn ? " on" : ""}" data-a="ck" data-i="${t.id}" aria-label="${t.dn ? "Desmarcar" : "Marcar como feita"}"></button>`
-    + `<div class="g1"><b>${esc(tkTit(t))}</b>${sub ? `<small>${sub}</small>` : ""}`
-    + (late ? `<small class="lt">atrasada · era ${fmtL(t.d)} (há ${pl(diff(t.d, td), "dia", "dias")})</small>` : "")
-    + (t.nt ? `<small class="ntx">${esc(t.nt)}</small>` : "") + `</div></div>`;
+    + `<div class="g1"><b>${tit}</b>${sub ? `<small>${sub}</small>` : ""}`
+    + (late ? `<small class="lt">atrasada há ${pl(diff(t.d, td), "dia", "dias")}</small>` : "")
+    + (t.nt ? `<small class="ntx">${esc(t.nt)}</small>` : "") + `</div>`
+    + dpill(t.dn ? (t.dc || t.d) : t.d, `data-dt="tk" data-i="${t.id}"`, { late, pre: t.dn ? "feita " : "" }) + `</div>`;
 }
 
 // ----- escalas de trabalho -----
@@ -243,6 +250,16 @@ function baixar(nome, txt, tipo) { const u = URL.createObjectURL(new Blob([txt],
 const V = { tab: "hoje", cal: null, txq: "", open: { sem: 1 } };   // o que está na tela agora (não vai para o Drive)
 function bloco(tit, L, o) { return L.length ? `<div class="grp${o && o.cls ? " " + o.cls : ""}">${tit}<small>${L.length}</small></div><div class="card tl">${L.map(t => linha(t, o)).join("")}</div>` : ""; }
 function retratil(k, tit, L, o) { return L.length ? `<details class="rt" data-k="${k}"${V.open[k] ? " open" : ""}><summary class="grp">${tit}<small>${L.length}</small></summary><div class="card tl">${L.map(t => linha(t, o)).join("")}</div></details>` : ""; }
+// [v1.0.2] "Sem data" agrupado por tarefa: a mesma tarefa de várias espécies fica junta, com um botão para marcar a data de todas
+function semData(L) {
+  const G = {}; L.forEach(t => { const k = t.md || "t:" + tkTit(t); (G[k] = G[k] || []).push(t); });
+  return Object.values(G).sort((a, b) => b.length - a.length || tkTit(a[0]).localeCompare(tkTit(b[0]), "pt")).map(g => {
+    if (g.length < 2) return `<div class="card tl">${linha(g[0])}</div>`;
+    const spp = g.every(t => { const x = txG(t.tx); return x && x.r === "s"; });
+    return `<div class="card tl sdg"><div class="sdh" style="--c:var(--c-${tkCor(g[0])})"><b>${esc(tkTit(g[0]))}</b><small>${g.length} ${spp ? "spp." : "tarefas"}</small></div>${g.map(t => linha(t, { sem: 1 })).join("")}`
+      + `<div class="sdf">${dpill("", `data-dt="tk" data-i="${g.map(t => t.id).join(",")}"`, { txt: "Marcar data para as " + g.length, cls: "all" })}</div></div>`;
+  }).join("");
+}
 function vHoje() {
   const td = today(), am = addD(td, 1), s7 = addD(td, 7), P = S.tk.filter(t => !t.dn), by = f => P.filter(f).sort(ord);
   const at = by(t => t.d && t.d < td), hj = by(t => t.d === td), amn = by(t => t.d === am), sem = by(t => t.d > am && t.d <= s7), dep = by(t => t.d > s7), nd = by(t => !t.d);
@@ -251,9 +268,9 @@ function vHoje() {
   h += bloco("Atrasadas", at, { cls: "red" });
   h += hj.length ? bloco("Hoje", hj) : `<div class="grp">Hoje</div><div class="empty sm">${feitas.length ? "Tudo feito por hoje ✓" : "Nada marcado para hoje."}<br><small>Toque no + para criar uma tarefa.</small></div>`;
   h += bloco("Amanhã · " + fmt(am), amn);
-  h += bloco("Próximos 7 dias", sem, { dia: 1 });
-  h += retratil("dep", "Mais adiante", dep, { dia: 1 });
-  h += retratil("sem", "Sem data", nd, {});
+  h += bloco("Próximos 7 dias", sem);
+  h += retratil("dep", "Mais adiante", dep);
+  h += nd.length ? `<details class="rt" data-k="sem"${V.open.sem ? " open" : ""}><summary class="grp">Sem data<small>${nd.length}</small></summary>${semData(nd)}</details>` : "";
   h += retratil("fh", "Feitas hoje", feitas, {});
   return h;
 }
@@ -306,8 +323,8 @@ function oTx(id) {
   const P = S.tk.filter(t => t.tx === id && !t.dn).sort(ord), D = S.tk.filter(t => t.tx === id && t.dn).sort((a, b) => (b.dc || "").localeCompare(a.dc || ""));
   const rk = { f: "Família", g: "Gênero", s: "Espécie" }[x.r], ch = { f: "+ Gênero", g: "+ Espécie" }[x.r];
   openM(`<h3 class="txh">${txNome(x, 1)}</h3><p class="note">${rk}${x.r !== "f" ? " · " + esc(txFam(x)) : ""}${x.r === "f" ? " · " + pl(filhos(id).length, "gênero", "gêneros") : x.r === "g" ? " · " + pl(filhos(id).length, "espécie", "espécies") : ""}</p>`
-    + `<div class="flb">A fazer (${P.length})</div>` + (P.length ? `<div class="card tl">${P.map(t => linha(t, { dia: 1 })).join("")}</div>` : `<p class="note">Nenhuma tarefa a fazer.</p>`)
-    + (D.length ? `<details class="rt"><summary class="flb">Feitas (${D.length})</summary><div class="card tl">${D.map(t => linha(t, { dia: 1 })).join("")}</div></details>` : "")
+    + `<div class="flb">A fazer (${P.length})</div>` + (P.length ? `<div class="card tl">${P.map(t => linha(t)).join("")}</div>` : `<p class="note">Nenhuma tarefa a fazer.</p>`) + (P.length ? `<p class="fnote">Toque na data ao lado de cada tarefa para mudar.</p>` : "")
+    + (D.length ? `<details class="rt"><summary class="flb">Feitas (${D.length})</summary><div class="card tl">${D.map(t => linha(t)).join("")}</div></details>` : "")
     + `<div class="r"><button class="pri" data-a="ntx" data-i="${id}">Nova tarefa</button>${ch ? `<button class="sec" data-a="addC" data-i="${id}">${ch}</button>` : ""}</div>`
     + `<div class="r"><button class="sec" data-a="etx" data-i="${id}">Editar</button><button class="dng" data-a="dtx" data-i="${id}">Excluir</button><button class="lnk" data-a="cfno">Fechar</button></div>`);
   RS = () => oTx(id);
@@ -356,8 +373,8 @@ const sw = (k, t, d) => `<label class="sw"><span><b>${t}</b><small>${d}</small><
 function vMais() {
   const tema = document.documentElement.getAttribute("data-theme") || "";
   let h = `<div class="grp">Modelos de tarefa</div><div class="card">${S.md.map(m => `<div class="lr" data-a="emd" data-i="${m.id}"><i class="dot" style="--c:var(--c-${m.c})"></i><span class="g1"><b>${esc(m.n)}</b><small>${LV[m.lv || ""]}${m.ex ? " · campo “" + esc(m.ex) + "”" : ""}</small></span><span class="chev">›</span></div>`).join("") || '<p class="note pad">Nenhum modelo.</p>'}</div><button class="sec wide" data-a="addMd">+ Modelo</button>`;
-  h += `<div class="grp">Sequências</div><div class="card">${S.sq.map(s => `<div class="lr" data-a="esq" data-i="${s.id}"><span class="sqic">⇢</span><span class="g1"><b>${esc(s.n)}</b><small>${s.et.map(id => { const m = mdG(id); return m ? esc(m.n) : ""; }).filter(Boolean).join(" → ")} · a cada ${pl(s.iv, "dia", "dias")}</small></span><span class="chev">›</span></div>`).join("") || '<p class="note pad">Nenhuma sequência.</p>'}</div><button class="sec wide" data-a="addSq">+ Sequência</button>`;
-  h += `<div class="grp">Calendário</div><div class="card pad">${sw("fer", "Feriados", "Nacionais, mais 25/01, 09/07 e 20/11; Carnaval e Corpus Christi como ponto facultativo")}${sw("rep", "Reprogramar etapas", "Ao concluir uma etapa, a próxima vai para a data sugerida (dia em que foi feita + intervalo da sequência) e as seguintes acompanham")}`
+  h += `<div class="grp">Sequências</div><div class="card">${S.sq.map(s => `<div class="lr" data-a="esq" data-i="${s.id}"><span class="sqic">⇢</span><span class="g1"><b>${esc(s.n)}</b><small>${s.et.map(id => { const m = mdG(id); return m ? esc(m.n) : ""; }).filter(Boolean).join(" → ")}</small></span><span class="chev">›</span></div>`).join("") || '<p class="note pad">Nenhuma sequência.</p>'}</div><button class="sec wide" data-a="addSq">+ Sequência</button>`;
+  h += `<div class="grp">Calendário</div><div class="card pad">${sw("fer", "Feriados", "Nacionais, mais 25/01, 09/07 e 20/11; Carnaval e Corpus Christi como ponto facultativo")}`
     + S.esc.map((e, i) => `<div class="lr" data-a="escf" data-i="${e.id}"><span class="g1"><b>Escala: ${esc(e.n)}</b><small>${e.on && e.pat ? "Ligada · ciclo " + esc(e.pat) + (i < 2 ? " · canto " + (i ? "esquerdo" : "direito") + " do dia" : " · só embaixo do calendário") : "Desligada"}</small></span><span class="chev">›</span></div>`).join("")
     + `<div class="lr" data-a="escf"><span class="g1"><b class="lk">+ Escala de trabalho</b></span></div></div>`
     + `<div class="card pad"><b>Dias de museu</b><p class="note">${pl(S.mu.filter(d => d >= today()).length, "dia marcado", "dias marcados")} de hoje em diante. Para marcar, toque no dia no Calendário. Para trazer do Diário de Pesquisa: lá, salve a cópia de segurança e escolha o arquivo aqui; entram as atividades da agenda que tenham “museu” no nome.</p><label class="sec kfile">Trazer do Diário de Pesquisa<input type="file" id="muf" accept=".json,.txt,application/json,text/plain"></label></div>`;
@@ -373,7 +390,7 @@ function mdSave(m, v) { if (!v.n) { toast("Informe o nome"); return false; } ret
 let SQ = null;
 function sqR() {
   const opts = S.md.map(m => `<option value="${m.id}">${esc(m.n)}</option>`).join("");
-  openM(`<h3>${SQ.id ? "Editar sequência" : "Nova sequência"}</h3><label>Nome<input data-sq="n" value="${esc(SQ.n)}" placeholder="Fluxo de lâminas"></label><label>Dias entre uma etapa e a seguinte<input type="number" min="0" data-sq="iv" value="${esc(SQ.iv)}"></label>`
+  openM(`<h3>${SQ.id ? "Editar sequência" : "Nova sequência"}</h3><label>Nome<input data-sq="n" value="${esc(SQ.n)}" placeholder="Fluxo de lâminas"></label>`
     + `<div class="flb">Etapas</div><div class="card sqe">${SQ.et.map((id, i) => { const m = mdG(id); return `<div class="lr"><span class="sqn">${i + 1}</span><span class="g1"><b>${m ? esc(m.n) : "(modelo excluído)"}</b></span><button class="ic" data-a="squp" data-i="${i}" aria-label="Subir">▲</button><button class="ic" data-a="sqdn" data-i="${i}" aria-label="Descer">▼</button><button class="ic" data-a="sqrm" data-i="${i}" aria-label="Tirar">✕</button></div>`; }).join("") || '<p class="note pad">Nenhuma etapa ainda.</p>'}</div>`
     + `<label>Acrescentar etapa<select data-a="sqadd"><option value="">Escolha um modelo…</option>${opts}</select></label><p class="fnote">Mudar a sequência não altera as tarefas que já foram criadas com ela.</p>`
     + `<div class="r"><button class="pri" data-a="sqok">Salvar</button>${SQ.id ? '<button class="dng" data-a="sqdel">Excluir</button>' : ""}<button class="sec" data-a="cfno">Cancelar</button></div>`);
@@ -384,15 +401,15 @@ const escForm = [{ k: "n", l: "Nome", ph: "Trabalho" }, { k: "pat", l: "Ciclo: u
 // 10. NOVA TAREFA / EDITAR TAREFA
 // NT = o que está sendo preenchido na janela
 //   sel: "m:id" (modelo), "s:id" (sequência) ou "livre"; t: texto livre; ex: campo extra;
-//   tx: táxon escolhido; q: busca de táxon; d: data; nt: nota; sx: campos extras das etapas;
+//   tx: táxon escolhido; q: busca de táxon; d: data; nt: nota; sx: campos extras das etapas; sd: datas das etapas;
 //   nw: táxon novo sendo criado
 // =====================================================================
 let NT = null;
-function novaTarefa(o) { o = o || {}; NT = { id: "", sel: "", t: "", ex: "", tx: o.tx || "", q: "", d: o.d != null ? o.d : today(), nt: "", sx: {}, nw: null }; ntR(); }
+function novaTarefa(o) { o = o || {}; NT = { id: "", sel: "", t: "", ex: "", tx: o.tx || "", q: "", d: o.d != null ? o.d : today(), nt: "", sx: {}, sd: {}, nw: null }; ntR(); }
 function editarTarefa(id) {
   const t = S.tk.find(x => x.id === id); if (!t) return;
   const tx0 = txG(t.tx);
-  NT = { id, sel: t.md && mdG(t.md) ? "m:" + t.md : "livre", t: t.md && mdG(t.md) ? "" : (t.t || tkTit(t)), ex: t.ex || "", tx: tx0 ? t.tx : "", q: !tx0 && t.txn ? t.txn : "", d: t.dn ? (t.dc || t.d || "") : (t.d || ""), nt: t.nt || "", sx: {}, nw: null };
+  NT = { id, sel: t.md && mdG(t.md) ? "m:" + t.md : "livre", t: t.md && mdG(t.md) ? "" : (t.t || tkTit(t)), ex: t.ex || "", tx: tx0 ? t.tx : "", q: !tx0 && t.txn ? t.txn : "", d: t.dn ? (t.dc || t.d || "") : (t.d || ""), nt: t.nt || "", sx: {}, sd: {}, nw: null };
   ntR();
 }
 // nível de táxon do modelo escolhido (filtra as sugestões)
@@ -403,43 +420,59 @@ function nivel() {
   if (k === "s") { const s = sqG(id), m = s && mdG(s.et[0]); return m ? m.lv : ""; }
   return "";
 }
+// [v1.0.2] a data fica ao lado da tarefa (no alto da janela); sem a área "Quando"
 function ntR() {
   const ed = !!NT.id, t = ed ? S.tk.find(x => x.id === NT.id) : null, seq = t && t.gr, td = today();
   const [k, id] = NT.sel.split(":"), m = k === "m" ? mdG(id) : null, s = k === "s" ? sqG(id) : null;
   const chip = (v, l, c, cls) => `<button class="pc${cls ? " " + cls : ""}${NT.sel === v ? " on" : ""}"${c ? ` style="--c:var(--c-${c})"` : ""} data-a="ntsel" data-i="${v}">${esc(l)}</button>`;
-  let h = `<h3>${ed ? "Editar tarefa" : "Nova tarefa"}</h3>`;
-  if (seq) {   // etapas da sequência (toque numa para abrir)
-    const G = etapas(t);
-    h += `<div class="flb">${esc(t.sqn || "Sequência")} · etapa ${t.o + 1} de ${G.length}</div><div class="card sql">${G.map(y => `<button class="sqi${y.id === t.id ? " cur" : ""}${y.dn ? " ok" : ""}" data-a="ntgo" data-i="${y.id}"><span>${y.dn ? "✓" : y.o + 1}</span><b>${esc(tkTit(y))}</b><small>${y.dn ? "feita " + fmt(y.dc) : y.d ? fmtL(y.d) : "sem data"}</small></button>`).join("")}</div>`;
-  } else {
+  const clr = NT.d && !(t && t.dn) ? `<button class="ic" data-a="ntclr" aria-label="Tirar a data">✕</button>` : "";
+  const pill = dpill(NT.d, 'data-dt="nt"', { pre: t && t.dn ? "feita " : "", late: t && !t.dn && NT.d && NT.d < td });
+  let h;
+  if (ed) {   // título da tarefa com a data ao lado
+    const tit = seq ? tkTit(t) : m ? m.n : (NT.t.trim() || "Texto livre");
+    h = `<h3>Editar tarefa</h3><div class="ttl"><div class="g1"><b>${esc(tit)}</b>${seq ? `<small>${esc(t.sqn || "Sequência")} · etapa ${t.o + 1} de ${etapas(t).length}</small>` : ""}</div>${pill}${clr}</div>`;
+    if (t.dn) h += `<p class="fnote">Tarefa feita: a data é o dia em que foi feita (pode ser um dia que já passou).</p>`;
+  } else h = `<div class="nth"><h3>Nova tarefa</h3>${pill}${clr}</div>`;
+  if (seq && !txG(NT.tx)) {   // sequência sem táxon: mostra as etapas aqui (com táxon, ficam na página dele)
+    h += `<div class="card sql">${etapas(t).map(y => `<button class="sqi${y.id === t.id ? " cur" : ""}${y.dn ? " ok" : ""}" data-a="ntgo" data-i="${y.id}"><span>${y.dn ? "✓" : y.o + 1}</span><b>${esc(tkTit(y))}</b><small>${y.dn ? "feita " + fmt(y.dc) : y.d ? fmtL(y.d) : "sem data"}</small></button>`).join("")}</div>`;
+  }
+  if (!seq) {
     h += `<div class="flb">O que fazer</div><div class="pick">${S.md.map(x => chip("m:" + x.id, x.n, x.c, "dt")).join("")}${ed ? "" : S.sq.map(x => chip("s:" + x.id, "⇢ " + x.n, "", "seq")).join("")}${chip("livre", "Texto livre", "", "seq")}</div>`;
     if (k === "livre") h += `<label>Tarefa<input data-nt="t" value="${esc(NT.t)}" placeholder="Pedir empréstimo ao museu"></label>`;
   }
   const mm = seq ? mdG(t.md) : m;
   if (mm && mm.ex) h += `<label>${esc(cap1(mm.ex))}<input data-nt="ex" value="${esc(NT.ex)}"></label>`;
   h += `<div class="flb">Em quê <small>${seq ? "(vale para todas as etapas)" : "(opcional)"}</small></div><div id="txbox">${txBox()}</div>`;
-  // quando
-  const dc = (l, v) => `<button class="pc${NT.d === v ? " on" : ""}" data-a="ntd" data-i="${v}">${l}</button>`;
-  if (ed && t.dn)   // [v1.0.1] tarefa feita: a data é o dia em que foi feita (pode ser um dia que já passou)
-    h += `<div class="flb">Feita em</div><div class="pick">${dc("Hoje", td)}${dc("Ontem", addD(td, -1))}<button class="pc" data-a="ntdp" data-i="-1">−1 dia</button></div><input type="date" class="dti" data-nt="d" value="${esc(NT.d)}">`;
-  else h += `<div class="flb">${s ? "Começa" : "Quando"}</div><div class="pick">${dc("Hoje", td)}${dc("Amanhã", addD(td, 1))}${ed && NT.d ? `<button class="pc" data-a="ntdp" data-i="1">+1 dia</button><button class="pc" data-a="ntdp" data-i="7">+1 semana</button>` : ""}${dc("Sem data", "")}</div><input type="date" class="dti" data-nt="d" value="${esc(NT.d)}">`;
-  if (NT.d && (escLs(NT.d).length || feriado(NT.d))) h += `<div class="dch">${diaChips(NT.d)}</div>`;
-  if (seq && !t.dn) h += `<p class="fnote">Mudando a data, as etapas seguintes acompanham.</p>`;
-  if (ed && t.dn) h += `<p class="fnote">A tarefa está feita: mudando a data, ela passa para esse dia no calendário${seq && S.cfg.rep ? " e a próxima etapa é reprogramada a partir dele" : ""}.</p>`;
-  if (s) {   // prévia das etapas
+  if (NT.d && (escLs(NT.d).length || feriado(NT.d) || isMu(NT.d))) h += `<div class="dch">${diaChips(NT.d)}</div>`;
+  if (s) {   // etapas da sequência, cada uma com a própria data
     const E = s.et.map((mid, i) => ({ x: mdG(mid), i })).filter(z => z.x);
-    h += `<div class="flb">Etapas · a cada ${pl(s.iv, "dia", "dias")}</div><div class="card sqp">${E.map(({ x, i }, j) => `<div class="lr"><span class="sqn">${j + 1}</span><span class="g1"><b>${esc(x.n)}</b>${x.ex ? `<input data-ntx="${i}" placeholder="${esc(cap1(x.ex))} (opcional)" value="${esc(NT.sx[i] || "")}">` : ""}</span><small>${NT.d ? fmtL(addD(NT.d, j * s.iv)) : "sem data"}</small></div>`).join("")}</div>`;
-    if (!NT.d) h += `<p class="fnote">Sem data: cada etapa ganha a data sugerida quando a anterior for feita.</p>`;
+    h += `<div class="flb">Etapas · cada uma com a própria data</div><div class="card sqp">${E.map(({ x, i }, j) => {
+      const dd = j ? NT.sd[i] || "" : NT.d;
+      return `<div class="lr"><span class="sqn">${j + 1}</span><span class="g1"><b>${esc(x.n)}</b>${x.ex ? `<input data-ntx="${i}" placeholder="${esc(cap1(x.ex))} (opcional)" value="${esc(NT.sx[i] || "")}">` : ""}</span>${j ? dpill(dd, `data-dt="sx" data-i="${i}"`) : dpill(dd, 'data-dt="nt"')}</div>`;
+    }).join("")}</div><p class="fnote">A 1ª etapa usa a data do alto; as outras ficam sem data até você escolher. Concluir uma etapa não muda as outras.</p>`;
   }
   h += `<label>Nota (opcional)<textarea data-nt="nt" rows="2">${esc(NT.nt)}</textarea></label>`;
   h += `<div class="r"><button class="pri" data-a="ntok">${ed ? "Salvar" : "Adicionar"}</button>${ed ? '<button class="dng" data-a="ntdel">Excluir</button>' : ""}<button class="sec" data-a="cfno">Cancelar</button></div>`;
   openM(h);
 }
+// aplica o que foi mudado na janela "Editar tarefa" (sem fechar); devolve false se faltar algo
+function ntEdita() {
+  const [k, id] = NT.sel.split(":"), x = txG(NT.tx), txn = x ? txFull(x) : "";
+  if (k === "livre" && !NT.t.trim()) { toast("Escreva a tarefa"); return false; }
+  const t = S.tk.find(y => y.id === NT.id); if (!t) return false;
+  const keep = !x && t.txn && NT.q.trim() === t.txn;   // táxon excluído: mantém o nome guardado
+  if (!t.gr) { t.md = k === "m" ? id : ""; t.t = k === "livre" ? NT.t.trim() : ""; t.tx = NT.tx; t.txn = keep ? t.txn : txn; }
+  else if (t.tx !== NT.tx && !keep) etapas(t).forEach(y => { y.tx = NT.tx; y.txn = txn; });   // táxon vale para a sequência toda
+  t.ex = NT.ex.trim(); t.nt = NT.nt.trim();
+  if (t.dn) { t.dc = NT.d || t.dc || today(); t.d = t.dc; }   // tarefa feita: a data é o dia em que foi feita
+  else t.d = NT.d;
+  return true;
+}
 // ----- escolher o táxon (com busca) -----
 function txBox() {
   if (NT.nw) return nwH();
   const x = txG(NT.tx);
-  if (x) return `<div class="txsel"><span class="g1">${txNome(x, 1)} <small>${esc(txSub(x))}</small></span><button class="lnk" data-a="txclr">Trocar</button></div>`;
+  if (x) return `<div class="txsel"><span class="g1">${txNome(x, 1)} <small>${esc(txSub(x))}</small></span>${NT.id ? `<button class="lnk" data-a="ntop">Abrir ${{ f: "família", g: "gênero", s: "espécie" }[x.r]} ›</button>` : ""}<button class="lnk mut" data-a="txclr">Trocar</button></div>`;
   return `<input type="search" id="txq" data-nt="q" placeholder="Digite: Biphyllus punctatus" value="${esc(NT.q)}" autocomplete="off"><div id="txs">${sugH()}</div>`;
 }
 function sugH() {
@@ -489,36 +522,22 @@ const A = {
     if (t.dn) { t.dn = 0; t.dc = ""; save(); render(); if (RS) RS(); return toast("Desmarcada", snap); }
     t.dn = 1; t.dc = V.tab === "cal" && !modalOn() && V.cal.d < td ? V.cal.d : td;
     let msg = "Feita ✓";
-    const nx = reprog(t); if (nx) msg = `Próxima etapa: ${tkTit(nx)} · ${fmtL(nx.d)}`;
+    const nx = t.gr ? proxEtapa(t) : null; if (nx) msg = `Feita ✓ · próxima etapa: ${tkTit(nx)} (${nx.d ? dRel(nx.d) : "sem data"})`;
     save(); render(); if (RS) RS(); toast(msg, snap);
   },
   ntsel(el) { NT.sel = el.dataset.i; if (NT.sel === "livre") NT.ex = ""; ntR(); },
-  ntd(el) { NT.d = el.dataset.i; ntR(); },
-  ntdp(el) { NT.d = addD(NT.d || today(), +el.dataset.i); ntR(); },
+  dpk(el) { const i = el.querySelector("input"); if (!i) return; try { i.showPicker(); } catch (e) { i.style.pointerEvents = "auto"; i.focus(); i.click(); } },   // abre o calendário
+  ntclr() { NT.d = ""; ntR(); },
+  ntop() { if (!ntEdita()) return; const tx = NT.tx; save(); render(); oTx(tx); },   // salva e abre a página do táxon
   ntgo(el) { if (el.dataset.i !== NT.id) editarTarefa(el.dataset.i); },
   ntok() {
     const [k, id] = NT.sel.split(":"), x = txG(NT.tx), txn = x ? txFull(x) : "";
     if (!NT.id && !NT.sel) return toast("Escolha o que fazer");
     if (k === "livre" && !NT.t.trim()) return toast("Escreva a tarefa");
-    if (NT.id) {   // editar
-      const t = S.tk.find(y => y.id === NT.id); if (!t) return closeM();
-      const d0 = t.d, keep = !x && t.txn && NT.q.trim() === t.txn;   // táxon excluído: mantém o nome guardado
-      if (!t.gr) { t.md = k === "m" ? id : ""; t.t = k === "livre" ? NT.t.trim() : ""; t.tx = NT.tx; t.txn = keep ? t.txn : txn; }
-      else if (t.tx !== NT.tx && !keep) etapas(t).forEach(y => { y.tx = NT.tx; y.txn = txn; });   // táxon vale para a sequência toda
-      t.ex = NT.ex.trim(); t.nt = NT.nt.trim();
-      let msg = "Tarefa salva";
-      if (t.dn) {   // [v1.0.1] tarefa feita: a data nova é o dia em que foi feita
-        const dc0 = t.dc; t.dc = NT.d || t.dc || today(); t.d = t.dc;
-        if (t.dc !== dc0) { const nx = reprog(t); msg = "Feita em " + fmtL(t.dc) + (nx ? ` · próxima etapa: ${fmtL(nx.d)}` : ""); }
-        return done(msg);
-      }
-      t.d = NT.d;
-      if (t.gr && !t.dn && d0 && NT.d && d0 !== NT.d) { const n = empurra(t, diff(d0, NT.d)); if (n) msg = "Salva · " + pl(n, "etapa seguinte também mudou", "etapas seguintes também mudaram"); }
-      return done(msg);
-    }
+    if (NT.id) return ntEdita() && done("Tarefa salva");   // editar
     if (k === "s") {   // sequência: uma tarefa por etapa
       const s = sqG(id), gr = uid(), M = s.et.map((mid, i) => ({ mid, i })).filter(z => mdG(z.mid)); if (!M.length) return toast("Essa sequência não tem etapas");
-      M.forEach((z, j) => S.tk.push({ id: uid(), md: z.mid, t: "", ex: (NT.sx[z.i] || "").trim(), tx: NT.tx, txn, d: NT.d ? addD(NT.d, j * s.iv) : "", nt: j ? "" : NT.nt.trim(), dn: 0, dc: "", gr, o: j, iv: s.iv, sqn: s.n }));
+      M.forEach((z, j) => S.tk.push({ id: uid(), md: z.mid, t: "", ex: (NT.sx[z.i] || "").trim(), tx: NT.tx, txn, d: j ? NT.sd[z.i] || "" : NT.d, nt: j ? "" : NT.nt.trim(), dn: 0, dc: "", gr, o: j, iv: s.iv, sqn: s.n }));
       return done(pl(M.length, "etapa criada", "etapas criadas"));
     }
     S.tk.push({ id: uid(), md: k === "m" ? id : "", t: k === "livre" ? NT.t.trim() : "", ex: NT.ex.trim(), tx: NT.tx, txn, d: NT.d, nt: NT.nt.trim(), dn: 0, dc: "" });
@@ -650,7 +669,11 @@ document.addEventListener("input", e => {
 });
 document.addEventListener("change", e => {
   const el = e.target, d = el.dataset;
-  if (d.nt === "d") { NT.d = el.value; return ntR(); }
+  if (d.dt) {   // [v1.0.2] data ao lado da tarefa
+    if (d.dt === "nt") { NT.d = el.value; return ntR(); }
+    if (d.dt === "sx") { NT.sd[d.i] = el.value; return ntR(); }
+    return setData(d.i, el.value);
+  }
   if (d.nw === "g" || d.nw === "f") { NT.nw[d.nw] = el.value; $("#txbox").innerHTML = txBox(); return; }
   if (el.id === "muf" && el.files && el.files[0]) {   // [v1.0.1] dias de museu do Diário de Pesquisa
     const f = el.files[0]; el.value = "";

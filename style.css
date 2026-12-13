@@ -301,3 +301,27 @@ details.fam>summary small{display:block;font-size:12.5px;margin-top:2px}
 .kfile input{display:none}
 .ver{text-align:center;margin-top:22px;font-size:12.5px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ---------- [v1.0.2] data ao lado da tarefa, "Sem data" agrupado por tarefa ---------- */
+.dpill{position:relative;flex:none;align-self:center;border:1px solid var(--line2);background:var(--card);border-radius:99px;padding:6px 10px;font:600 12px/1.2 var(--mono);color:var(--ink);white-space:nowrap;overflow:hidden}
+.dpill:active{background:var(--accb)}
+.dpill.nd{border-style:dashed;color:var(--mut);background:transparent}
+.dpill.late{color:var(--red);border-color:var(--red);background:var(--redb)}
+.dpill input{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none;padding:0;border:0;margin:0}
+.tk.dn .dpill{color:var(--mut)}
+.nth{display:flex;align-items:center;gap:6px;margin-bottom:12px}
+.nth h3{flex:1;margin:0}
+.ttl{display:flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--line2);border-radius:14px;padding:10px 8px 10px 14px;margin-bottom:12px}
+.ttl b{display:block;font-size:16px;font-weight:600;line-height:1.3}
+.ttl small{display:block;font-size:12.5px}
+.txsel .lnk{padding:8px 6px}
+.lnk.mut{color:var(--mut)}
+.sdg{padding:0}
+.sdh{display:flex;align-items:baseline;gap:8px;padding:10px 14px 4px;box-shadow:inset 4px 0 0 var(--c,var(--acc))}
+.sdh b{flex:1;font-size:15px;font-weight:600}
+.sdh small{font:12px var(--mono)}
+.sdg .tk{padding-left:22px}
+.sdg .tk .g1 b{font:15px/1.3 var(--serif)}
+.sdf{display:flex;justify-content:flex-end;padding:8px 12px 10px;border-top:1px dashed var(--line)}
+.dpill.all{color:var(--acc);border-color:var(--acc2);border-style:solid;font-family:var(--sans)}
+details[data-k=sem]>.card{margin-bottom:8px}

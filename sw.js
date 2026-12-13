@@ -3,7 +3,7 @@
 // uma cópia); sem internet, usa a cópia guardada.
 // A cada atualização do app, aumente o número do CACHE (agenda-v1 → agenda-v2...)
 // para o celular trocar a cópia antiga pela nova.
-const CACHE = "agenda-v2";   // v1: versão 1.0 · v2: versão 1.0.1
+const CACHE = "agenda-v3";   // v1: versão 1.0 · v2: versão 1.0.1 · v3: versão 1.0.2
 const ARQUIVOS = ["./", "index.html", "style.css", "js/app.js", "js/drive.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", e => {
