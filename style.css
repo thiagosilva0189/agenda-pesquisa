@@ -398,3 +398,8 @@ details[data-k=sem]>.card{margin-bottom:8px}
 .cap{display:flex;align-items:center;gap:6px;padding:6px 0;border-top:1px dashed var(--line)}
 .cap b{min-width:18px;text-align:center;font:600 15px var(--mono)}
 .cap .ic{border:1px solid var(--line2);font-size:16px}
+
+/* ---------- [v1.1.2] copiar tarefa ---------- */
+.r.cpr{margin:-4px 0 12px;gap:10px}
+.r.cpr small{font-size:12px;color:var(--mut)}
+.dpill.cp{color:var(--acc);border-color:var(--acc2);font-family:var(--sans)}

@@ -13,7 +13,7 @@
 //                           11. CLIQUES, DIGITAÇÃO E INÍCIO
 // =====================================================================
 
-const VERSAO = "1.1.1";
+const VERSAO = "1.1.2";
 const CHAVE = "agenda-pesquisa-dados";   // onde os dados ficam guardados neste aparelho
 
 // =====================================================================
@@ -143,7 +143,8 @@ function cmpSp(a, b) {
   return (tkTx(a) || "~").localeCompare(tkTx(b) || "~", "pt");
 }
 // dia em que a tarefa aparece no calendário: feita = dia em que foi feita
-const tkDia = t => t.dn ? (t.dc || t.d) : t.d;
+// [v1.1.2] feita continua no dia em que estava marcada (sem data: no dia em que foi feita); a data da conclusão fica em dc
+const tkDia = t => t.dn ? (t.d || t.dc) : t.d;
 // [v1.0.2] as etapas não andam mais em fila: cada uma tem a própria data (concluir uma não muda as outras)
 
 // ----- data ao lado da tarefa: um toque abre o calendário do celular -----
@@ -664,7 +665,8 @@ function ntR() {
   if (ed) {   // título da tarefa com a data ao lado
     const tit = seq ? tkTit(t) : m ? m.n : (NT.t.trim() || "Texto livre");
     h = `<h3>Editar tarefa</h3><div class="ttl"><div class="g1"><b>${esc(tit)}</b>${seq ? `<small>${esc(t.sqn || "Sequência")} · etapa ${t.o + 1} de ${etapas(t).length}</small>` : ""}</div>${pill}${clr}</div>`;
-    if (t.dn) h += `<p class="fnote">Tarefa feita: a data é o dia em que foi feita (pode ser um dia que já passou).</p>`;
+    if (t.dn) h += `<p class="fnote">Tarefa feita: a data ao lado é o dia em que foi feita. No calendário, ela continua no dia em que estava marcada; se você mudar essa data, ela passa para o novo dia.</p>`;
+    h += `<div class="r cpr">${dpill("", 'data-dt="cp"', { txt: "+ Copiar para outro dia", cls: "cp" })}<small>com o táxon, o campo extra e as notas</small></div>`;   // [v1.1.2]
   } else h = `<div class="nth"><h3>Nova tarefa</h3>${pill}${clr}</div>`;
   if (seq && !txG(NT.tx)) {   // sequência sem táxon: mostra as etapas aqui (com táxon, ficam na página dele)
     h += `<div class="card sql">${etapas(t).map(y => `<button class="sqi${y.id === t.id ? " cur" : ""}${y.dn ? " ok" : ""}" data-a="ntgo" data-i="${y.id}"><span>${y.dn ? "✓" : y.o + 1}</span><b>${esc(tkTit(y))}</b><small>${y.dn ? "feita " + fmt(y.dc) : y.d ? fmtL(y.d) : "sem data"}</small></button>`).join("")}</div>`;
@@ -703,7 +705,7 @@ function ntEdita() {
   else if (t.tx !== NT.tx && !keep) etapas(t).forEach(y => { y.tx = NT.tx; y.txn = txn; });   // táxon vale para a sequência toda
   t.ex = NT.ex.trim(); t.nt = NT.nt.trim();
   if (!t.dn) { t.ms = NT.ms ? 1 : 0; t.ps = NT.ps.slice(); }   // [v1.1]
-  if (t.dn) { t.dc = NT.d || t.dc || today(); t.d = t.dc; }   // tarefa feita: a data é o dia em que foi feita
+  if (t.dn) { const nd = NT.d || t.dc || today(); if (nd !== (t.dc || t.d)) { t.dc = nd; t.d = nd; } }   // tarefa feita: mudou o dia em que foi feita → passa para ele [v1.1.2: sem mudar, fica onde está]
   else t.d = NT.d;
   return true;
 }
@@ -967,6 +969,16 @@ let ORD = [];
 function ordR() {
   openM(`<h3>Ordem das espécies</h3><p class="fnote">Vale para todas as tarefas: no Sem data, no Hoje e no calendário.</p><div class="card">${ORD.map((id, i) => `<div class="lr"><span class="sqn">${i + 1}</span><span class="g1 sp">${txNome(txG(id), 1)}</span><button class="ic" data-a="ordm" data-i="${i}" data-d="-1" aria-label="Subir">▲</button><button class="ic" data-a="ordm" data-i="${i}" data-d="1" aria-label="Descer">▼</button></div>`).join("")}</div><div class="r"><button class="pri" data-a="ordok">Salvar</button><button class="sec" data-a="cfno">Cancelar</button></div>`);
 }
+// [v1.1.2] copia a tarefa aberta para o dia v (com o táxon, o campo extra e as notas; a cópia fica a fazer e fora da sequência)
+function copiar(v) {
+  if (!v || !NT || !NT.id || !ntEdita()) return;   // guarda antes o que foi mudado na janela
+  const t = S.tk.find(x => x.id === NT.id), snap = JSON.stringify(S); if (!t) return;
+  const c = { id: uid(), md: t.md, t: t.md && mdG(t.md) ? "" : (t.t || tkTit(t)), c: t.c, ex: t.ex, tx: t.tx, txn: t.txn, d: v, nt: t.nt, dn: 0, dc: "", ms: t.ms ? 1 : 0, ps: [] };
+  S.tk.push(c); save(); render();
+  const msg = "Copiada para " + fmtL(v);
+  if (banc(c) && isMu(v) && muAsk(v, [c.id], msg, null)) return;
+  closeM(); toast(msg, snap);
+}
 // [v1.1] concluir uma tarefa (devolve o texto do aviso)
 function concluir(t, dc) {
   t.dn = 1; t.dc = dc;
@@ -1015,6 +1027,7 @@ document.addEventListener("change", e => {
     if (d.dt === "nt") { NT.d = el.value; return ntR(); }
     if (d.dt === "sx") { NT.sd[d.i] = el.value; return ntR(); }
     if (d.dt === "ps") { PS.nd = el.value; return psR(); }   // [v1.1]
+    if (d.dt === "cp") return copiar(el.value);   // [v1.1.2]
     return setData(d.i, el.value);
   }
   if (d.nw === "g" || d.nw === "f") { NT.nw[d.nw] = el.value; $("#txbox").innerHTML = txBox(); return; }
