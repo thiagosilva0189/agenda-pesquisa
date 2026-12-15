@@ -13,7 +13,7 @@
 //                           11. CLIQUES, DIGITAÇÃO E INÍCIO
 // =====================================================================
 
-const VERSAO = "1.1.2";
+const VERSAO = "1.1.3";
 const CHAVE = "agenda-pesquisa-dados";   // onde os dados ficam guardados neste aparelho
 
 // =====================================================================
@@ -196,20 +196,34 @@ function planoAdiar(ds, fixas, tudo) {
   vem.forEach(t => fica.push(t));
   return { mv, fica };
 }
-// adiantar a partir de ds; prim = a 1ª tarefa vai para o dia de museu anterior (mesmo cheio)
+// [v1.1.3] BLOCOS: tarefas de bancada em dias de museu seguidos formam um bloco; um dia de museu sem bancada
+// (com vaga) separa um bloco do outro. Adiantar mexe só no bloco escolhido e não atravessa essas separações.
+// Dias de museu sem vaga (ex.: Trabalho à noite) não separam nem recebem tarefas.
+// adiantar o bloco do dia ds; prim = o bloco vai para o dia de museu imediatamente anterior:
+//   se esse dia tem vaga, o bloco ocupa as vagas a partir dele; se está cheio, só a 1ª tarefa vai para ele
+//   (passando das vagas) e o resto do bloco se compacta. prim = false: só preenche as vagas dentro do bloco
+//   (usado ao concluir uma tarefa antes do dia).
 function planoAdiantar(ds, prim) {
-  const M = S.mu.filter(d => d >= today()).sort(), td = today(), mv = [];
-  const L = S.tk.filter(t => !t.dn && banc(t) && t.d && t.d >= ds && t.d >= td && isMu(t.d)).sort(ord); if (!L.length) return { mv, fica: [] };
-  const n = {}; M.forEach(d => { n[d] = d < ds ? bancDia(d).length : 0; });
+  const td = today(), M = S.mu.filter(d => d >= td).sort(), mv = [], vazio = d => !bancDia(d).length && vagas(d) > 0;
+  let i0 = prim ? M.findIndex(d => d >= ds && bancDia(d).length) : M.findIndex(d => d >= ds);
+  if (i0 < 0) return { mv, fica: [] };
+  let i1 = i0; while (i1 + 1 < M.length && !vazio(M[i1 + 1])) i1++;   // fim do bloco: antes do próximo dia vazio
+  const B = M.slice(i0, i1 + 1), L = S.tk.filter(t => !t.dn && banc(t) && B.includes(t.d)).sort(ord);
+  if (!L.length) return { mv, fica: [] };
+  const n = {}; B.forEach(d => { n[d] = 0; });
+  let alvo = B.filter(d => vagas(d) > 0);   // dias que podem receber, em ordem
+  if (prim) {
+    const p = M.slice(0, i0).filter(d => vagas(d) > 0).pop();   // dia de museu imediatamente anterior
+    if (!p) return { mv, fica: [] };
+    const ja = bancDia(p).length;
+    if (ja < vagas(p)) { n[p] = ja; alvo = [p].concat(alvo); }
+    else { const t = L.shift(); mv.push({ id: t.id, de: t.d, para: p }); }   // cheio: só a 1ª vai (passa das vagas)
+  }
   let k = 0;
-  if (prim) { const ant = M.filter(d => d < ds).pop(); if (ant) { const t = L.shift(); mv.push({ id: t.id, de: t.d, para: ant }); n[ant]++; k = M.indexOf(ant) + 1; } else k = M.indexOf(M.find(d => d >= ds)); }
-  else k = M.indexOf(M.find(d => d >= ds));
-  if (k < 0) k = 0;
   L.forEach(t => {
-    let j = k; while (j < M.length && M[j] < t.d && n[M[j]] >= vagas(M[j])) j++;
-    const d = j < M.length && M[j] <= t.d ? M[j] : t.d;   // não vai para depois do dia em que já estava
+    while (k < alvo.length && n[alvo[k]] >= vagas(alvo[k]) && alvo[k] < t.d) k++;
+    const d = k < alvo.length && alvo[k] <= t.d ? alvo[k] : t.d;   // nunca para depois do dia em que estava
     n[d] = (n[d] || 0) + 1; if (d !== t.d) mv.push({ id: t.id, de: t.d, para: d });
-    k = Math.max(k, M.indexOf(d));
   });
   return { mv, fica: [] };
 }
@@ -424,7 +438,7 @@ function vCal() {
   return `<div class="r mh"><button class="sec nav" data-a="agm" data-i="-1" aria-label="Mês anterior">‹</button><b>${esc(new Date(c.y, c.m, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }))}</b><button class="sec nav" data-a="agm" data-i="1" aria-label="Próximo mês">›</button></div>`
     + `<div class="cg">${["D", "S", "T", "Q", "Q", "S", "S"].map(x => `<small>${x}</small>`).join("")}${g}</div>`
     + `<div class="r"><div class="grp g1">${esc(fmtX(c.d))}${c.d === td ? " · hoje" : ""}</div>${c.d !== td ? `<button class="lnk" data-a="agt">Ir para hoje</button>` : ""}</div>`
-    + `<div class="dch">${diaChips(c.d)}</div><button class="sec mub${isMu(c.d) ? " on" : ""}" data-a="mut">${isMu(c.d) ? "✓ Dia de museu · desmarcar" : "+ Marcar como dia de museu"}</button>${isMu(c.d) ? `<div class="r mur"><button class="sec mub psh" data-a="mupsh">⇢ Empurrar daqui em diante</button><button class="sec mub psh" data-a="muadi">⇠ Adiantar daqui em diante</button></div><p class="note muv">Tarefas de bancada neste dia: ${bancDia(c.d).length} · vagas: ${vagas(c.d)}</p>` : ""}`
+    + `<div class="dch">${diaChips(c.d)}</div><button class="sec mub${isMu(c.d) ? " on" : ""}" data-a="mut">${isMu(c.d) ? "✓ Dia de museu · desmarcar" : "+ Marcar como dia de museu"}</button>${isMu(c.d) ? `<div class="r mur"><button class="sec mub psh" data-a="mupsh">⇢ Empurrar daqui em diante</button><button class="sec mub psh" data-a="muadi">⇠ Adiantar este bloco</button></div><p class="note muv">Tarefas de bancada neste dia: ${bancDia(c.d).length} · vagas: ${vagas(c.d)}</p>` : ""}`
     + cds.map(x => `<div class="card cdl" data-a="ecd" data-i="${x.id}"><b>⏳ ${esc(x.n)}</b><small>Contagem regressiva</small></div>`).join("")
     + (pts.length ? `<div class="card tl">${pts.map(t => linha(t, { parte: c.d })).join("")}</div>` : "")
     + (day.length ? `<div class="card tl">${day.map(t => linha(t, {})).join("")}</div>${ordBtn(day.filter(t => !t.dn)) ? `<div class="r end">${ordBtn(day.filter(t => !t.dn)).replace("↕ Ordem", "↕ Ordem das espécies")}</div>` : ""}` : pts.length ? "" : `<div class="empty sm">Nada neste dia. Toque no + para criar uma tarefa nele.</div>`)
@@ -869,9 +883,9 @@ const A = {
   // [v1.1.1] adiantar daqui em diante
   muadi() {
     const ds = V.cal.d, P = planoAdiantar(ds, true);
-    if (!P.mv.length) return toast(S.mu.some(d => d >= today() && d < ds) ? "Nada para adiantar" : "Não há dia de museu antes deste (a partir de hoje)");
+    if (!P.mv.length) return toast(S.mu.some(d => d >= today() && d < ds) ? "Nada para adiantar" : "Não há dia de museu antes deste bloco (a partir de hoje)");
     MP = Object.assign(P, { msg: "", back: null, tipo: "adiantar" });
-    openM(`<h3>Adiantar tarefas</h3><p class="cfm">A 1ª tarefa de bancada a partir de ${esc(fmtX(ds))} vai para o dia de museu anterior; as outras ocupam as vagas mais cedo possíveis, na mesma ordem:</p>${muLista(P)}<div class="r"><button class="pri" data-a="mup">Adiantar</button><button class="sec" data-a="cfno">Cancelar</button></div>`);
+    openM(`<h3>Adiantar este bloco</h3><p class="cfm">As tarefas de bancada deste bloco (dias de museu seguidos, até o próximo dia sem bancada) passam a ocupar as vagas a partir do dia de museu anterior, na mesma ordem. Os outros blocos não mudam.</p>${muLista(P)}<div class="r"><button class="pri" data-a="mup">Adiantar</button><button class="sec" data-a="cfno">Cancelar</button></div>`);
   },
   capm(el) { const l = el.dataset.i, c = S.cfg.cap; c[l] = Math.max(0, Math.min(9, (+c[l] || 0) + (+el.dataset.d))); save(); render(); },
   // [v1.0.5] ordem das espécies (vale para todas as tarefas)
