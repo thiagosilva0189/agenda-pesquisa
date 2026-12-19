@@ -13,7 +13,7 @@
 //                           11. CLIQUES, DIGITAÇÃO E INÍCIO
 // =====================================================================
 
-const VERSAO = "1.1.3";
+const VERSAO = "1.1.4";
 const CHAVE = "agenda-pesquisa-dados";   // onde os dados ficam guardados neste aparelho
 
 // =====================================================================
@@ -47,9 +47,9 @@ const LV = { s: "Espécie", g: "Gênero", f: "Família", "": "Qualquer nível", 
 // 2. DADOS
 // S = todos os dados (é isto que vai para o Google Drive)
 //   tx  táxons     {id, r: "f" família | "g" gênero | "s" espécie, n: nome, p: id do táxon acima, nn: espécie não nomeada}
-//   md  modelos    {id, n: nome, c: cor, lv: nível, ex: nome do campo extra}
+//   md  modelos    {id, n: nome, c: cor, lv: nível, ex: nome do campo extra, sc: [subcategorias] (v1.1.4)}
 //   sq  sequências {id, n: nome, iv: dias entre as etapas, et: [ids dos modelos, em ordem]}
-//   tk  tarefas    {id, md: modelo, t: texto livre, ex: campo extra, tx: táxon, txn: nome do táxon (cópia),
+//   tk  tarefas    {id, md: modelo, sb: subcategoria (v1.1.4), t: texto livre, ex: campo extra, tx: táxon, txn: nome do táxon (cópia),
 //                   d: data, nt: nota, dn: feita?, dc: dia em que foi feita,
 //                   gr/o/iv/sqn: grupo, posição, intervalo e nome da sequência (só nas etapas)}
 //   cd  contagens  {id, n, d, h, fm, hz, nt}
@@ -128,7 +128,8 @@ const filhos = id => S.tx.filter(x => x.p === id);
 const pend = id => S.tk.filter(t => t.tx === id && !t.dn).length;
 
 // tarefa: título, cor e táxon
-const tkTit = t => { const m = mdG(t.md); return m ? m.n : (t.t || "(sem título)"); };
+// [v1.1.4] com subcategoria: "Compromisso · Reunião"
+const tkTit = t => { const m = mdG(t.md); return m ? m.n + (t.sb ? " · " + t.sb : "") : (t.t || "(sem título)"); };
 const tkCor = t => { const m = mdG(t.md); return m ? m.c : (t.c || "cinza"); };
 function tkTx(t, html) { const x = txG(t.tx); return x ? txNome(x, html) : (t.txn ? (html ? esc(t.txn) : t.txn) : ""); }
 const etapas = t => S.tk.filter(y => y.gr === t.gr).sort((a, b) => a.o - b.o);
@@ -393,7 +394,8 @@ function fluxo(t) {
   const k = S.md.findIndex(m => m.id === t.md); return 1e4 + (k < 0 ? 999 : k);
 }
 function semData(L) {
-  const G = {}; L.forEach(t => { const k = t.md || "t:" + tkTit(t); (G[k] = G[k] || []).push(t); });
+  const G = {}; L.forEach(t => { const k = t.md ? t.md + "|" + (t.sb || "") : "t:" + tkTit(t);   // [v1.1.4] subcategoria separa o grupo
+  (G[k] = G[k] || []).push(t); });
   Object.values(G).forEach(g => g.sort(cmpSp));
   return Object.values(G).sort((a, b) => fluxo(a[0]) - fluxo(b[0]) || tkTit(a[0]).localeCompare(tkTit(b[0]), "pt")).map(g => {
     if (g.length < 2) return `<div class="card tl">${linha(g[0])}</div>`;
@@ -431,18 +433,19 @@ function vCal() {
   let g = ""; for (let i = 0; i < k0; i++) g += "<span></span>";
   for (let d = 1; d <= nd; d++) {
     const ds = mm + "-" + p2(d), it = M[ds] || [], h = feriado(ds), L = escLs(ds);
-    const dots = it.slice(0, 4).map(t => t.dn ? `<i class="dot ok"></i>` : `<i class="dot${!t.dn && ds < td ? " late" : ""}" style="--c:var(--c-${tkCor(t)})"></i>`).join("") + (PT[ds] ? `<i class="dot hf"></i>` : "") + ((CD[ds] || []).length ? `<i class="dot cdd"></i>` : "");
+    const dots = it.slice(0, 4).map(t => t.dn ? `<i class="dot ok" style="--c:var(--c-${tkCor(t)})"></i>` : `<i class="dot${!t.dn && ds < td ? " late" : ""}" style="--c:var(--c-${tkCor(t)})"></i>`).join("") + (PT[ds] ? `<i class="dot hf"></i>` : "") + ((CD[ds] || []).length ? `<i class="dot cdd"></i>` : "");
     g += `<button class="cl${h ? " hol" : (k0 + d - 1) % 7 === 0 ? " dom" : ""}${feN(ds) ? " fe" : ""}${isMu(ds) ? " mu" : ""}${ds === td ? " td" : ""}${ds === c.d ? " sel" : ""}" data-a="agd" data-i="${ds}">${L[0] ? `<span class="sc ${L[0].l}">${esc(L[0].l)}</span>` : ""}${L[1] ? `<span class="sc s2 ${L[1].l}">${esc(L[1].l)}</span>` : ""}<b>${d}</b><span class="dots">${dots}${it.length > 4 ? "+" : ""}</span>${isMu(ds) && ds >= td ? `<span class="vg">${bancDia(ds).length}/${vagas(ds)}</span>` : ""}</button>`;
   }
   const day = S.tk.filter(t => tkDia(t) === c.d).sort((a, b) => a.dn - b.dn || ord(a, b)), cds = S.cd.filter(x => x.d === c.d), pts = S.tk.filter(t => (t.ps || []).includes(c.d));
   return `<div class="r mh"><button class="sec nav" data-a="agm" data-i="-1" aria-label="Mês anterior">‹</button><b>${esc(new Date(c.y, c.m, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }))}</b><button class="sec nav" data-a="agm" data-i="1" aria-label="Próximo mês">›</button></div>`
     + `<div class="cg">${["D", "S", "T", "Q", "Q", "S", "S"].map(x => `<small>${x}</small>`).join("")}${g}</div>`
     + `<div class="r"><div class="grp g1">${esc(fmtX(c.d))}${c.d === td ? " · hoje" : ""}</div>${c.d !== td ? `<button class="lnk" data-a="agt">Ir para hoje</button>` : ""}</div>`
-    + `<div class="dch">${diaChips(c.d)}</div><button class="sec mub${isMu(c.d) ? " on" : ""}" data-a="mut">${isMu(c.d) ? "✓ Dia de museu · desmarcar" : "+ Marcar como dia de museu"}</button>${isMu(c.d) ? `<div class="r mur"><button class="sec mub psh" data-a="mupsh">⇢ Empurrar daqui em diante</button><button class="sec mub psh" data-a="muadi">⇠ Adiantar este bloco</button></div><p class="note muv">Tarefas de bancada neste dia: ${bancDia(c.d).length} · vagas: ${vagas(c.d)}</p>` : ""}`
+    + `<div class="r dmr"><div class="dch g1">${diaChips(c.d)}</div><button class="lnk mutl" data-a="mut">${isMu(c.d) ? "Desmarcar museu" : "+ Dia de museu"}</button></div>`   // [v1.1.4] mais discreto
+    + `${isMu(c.d) ? `<div class="r mur"><button class="sec mub psh" data-a="mupsh">⇢ Empurrar daqui em diante</button><button class="sec mub psh" data-a="muadi">⇠ Adiantar este bloco</button></div><p class="note muv">Tarefas de bancada neste dia: ${bancDia(c.d).length} · vagas: ${vagas(c.d)}</p>` : ""}`
     + cds.map(x => `<div class="card cdl" data-a="ecd" data-i="${x.id}"><b>⏳ ${esc(x.n)}</b><small>Contagem regressiva</small></div>`).join("")
     + (pts.length ? `<div class="card tl">${pts.map(t => linha(t, { parte: c.d })).join("")}</div>` : "")
     + (day.length ? `<div class="card tl">${day.map(t => linha(t, {})).join("")}</div>${ordBtn(day.filter(t => !t.dn)) ? `<div class="r end">${ordBtn(day.filter(t => !t.dn)).replace("↕ Ordem", "↕ Ordem das espécies")}</div>` : ""}` : pts.length ? "" : `<div class="empty sm">Nada neste dia. Toque no + para criar uma tarefa nele.</div>`)
-    + `<details class="lg"><summary>Legenda</summary><p class="note">Bolinha com a cor do modelo = tarefa a fazer (com contorno vermelho: atrasada); ✓ = feita (aparece no dia em que foi feita); roxa clara = contagem regressiva. Domingos em azul; feriados com o número em vermelho. Fundo verde-água = férias (sem a letra da escala). Meia bolinha = parte feita de uma tarefa em várias sessões. Faixa âmbar embaixo do dia = dia de museu; o número embaixo (ex.: 1/2) = tarefas de bancada marcadas / vagas do dia (marque ou desmarque pelo botão abaixo do calendário). Com escalas ligadas (Mais › Calendário), as letras nos cantos mostram o turno do dia: a da 1ª escala no canto direito, a da 2ª no esquerdo (M manhã, T tarde, N noite, F folga). O nome de cada uma aparece embaixo do calendário, no dia escolhido.</p></details>`;
+    + `<details class="lg"><summary>Legenda</summary><p class="note">Bolinha com a cor do modelo = tarefa a fazer (com contorno vermelho: atrasada); ✓ = feita (aparece no dia em que foi feita); roxa clara = contagem regressiva. Domingos em azul; feriados com o número em vermelho. Fundo verde-água = férias (sem a letra da escala). Meia bolinha = parte feita de uma tarefa em várias sessões. Faixa âmbar embaixo do dia = dia de museu; o número embaixo (ex.: 1/2) = tarefas de bancada marcadas / vagas do dia (marque ou desmarque em “+ Dia de museu”, ao lado das etiquetas do dia). Com escalas ligadas (Mais › Calendário), as letras nos cantos mostram o turno do dia: a da 1ª escala no canto direito, a da 2ª no esquerdo (M manhã, T tarde, N noite, F folga). O nome de cada uma aparece embaixo do calendário, no dia escolhido.</p></details>`;
 }
 
 // =====================================================================
@@ -616,7 +619,7 @@ setInterval(() => { if (V.tab === "cd" && V.cdt !== "rt") document.querySelector
 const sw = (k, t, d) => `<label class="sw"><span><b>${t}</b><small>${d}</small></span><input type="checkbox" data-a="cfg" data-i="${k}"${S.cfg[k] ? " checked" : ""}><i></i></label>`;
 function vMais() {
   const tema = document.documentElement.getAttribute("data-theme") || "";
-  let h = `<div class="grp">Modelos de tarefa</div><div class="card">${S.md.map(m => `<div class="lr" data-a="emd" data-i="${m.id}"><i class="dot" style="--c:var(--c-${m.c})"></i><span class="g1"><b>${esc(m.n)}</b><small>${LV[m.lv || ""]}${m.b ? " · bancada" : ""}${m.ms ? " · várias sessões" : ""}${m.ex ? " · campo “" + esc(m.ex) + "”" : ""}</small></span><span class="chev">›</span></div>`).join("") || '<p class="note pad">Nenhum modelo.</p>'}</div><button class="sec wide" data-a="addMd">+ Modelo</button>`;
+  let h = `<div class="grp">Modelos de tarefa</div><div class="card">${S.md.map(m => `<div class="lr" data-a="emd" data-i="${m.id}"><i class="dot" style="--c:var(--c-${m.c})"></i><span class="g1"><b>${esc(m.n)}</b><small>${LV[m.lv || ""]}${m.b ? " · bancada" : ""}${m.ms ? " · várias sessões" : ""}${m.ex ? " · campo “" + esc(m.ex) + "”" : ""}${(m.sc || []).length ? " · " + pl(m.sc.length, "subcategoria", "subcategorias") : ""}</small></span><span class="chev">›</span></div>`).join("") || '<p class="note pad">Nenhum modelo.</p>'}</div><button class="sec wide" data-a="addMd">+ Modelo</button>`;
   h += `<div class="grp">Sequências</div><div class="card">${S.sq.map(s => `<div class="lr" data-a="esq" data-i="${s.id}"><span class="sqic">⇢</span><span class="g1"><b>${esc(s.n)}</b><small>${s.et.map(id => { const m = mdG(id); return m ? esc(m.n) : ""; }).filter(Boolean).join(" → ")}</small></span><span class="chev">›</span></div>`).join("") || '<p class="note pad">Nenhuma sequência.</p>'}</div><button class="sec wide" data-a="addSq">+ Sequência</button>`;
   h += `<div class="grp">Calendário</div><div class="card pad">${sw("fer", "Feriados", "Nacionais, mais 25/01, 09/07 e 20/11; Carnaval e Corpus Christi como ponto facultativo")}`
     + S.esc.map((e, i) => `<div class="lr" data-a="escf" data-i="${e.id}"><span class="g1"><b>Escala: ${esc(e.n)}</b><small>${e.on && e.pat ? "Ligada · ciclo " + esc(e.pat) + (i < 2 ? " · canto " + (i ? "esquerdo" : "direito") + " do dia" : " · só embaixo do calendário") : "Desligada"}</small></span><span class="chev">›</span></div>`).join("")
@@ -631,8 +634,10 @@ function vMais() {
   h += `<p class="note ver">Agenda de Pesquisa · versão ${VERSAO}<br>Dados guardados neste aparelho${typeof SY !== "undefined" && SY.on ? " e no seu Google Drive" : ""}.</p>`;
   return h;
 }
-const mdForm = [{ k: "n", l: "Nome" }, { k: "c", l: "Cor", t: "cor" }, { k: "lv", l: "Em que nível de táxon", t: "sel", o: Object.values(LV) }, { k: "ex", l: "Campo extra (opcional): o nome do campo", ph: "posição, seção, lâmina…" }, { k: "ms", l: "Em várias sessões (cada vez que trabalhar, marca uma parte; termina quando você concluir)", t: "chk" }, { k: "b", l: "Tarefa de bancada (ocupa vaga nos dias de museu e entra nos movimentos em conjunto)", t: "chk" }, { k: "x", l: "O nível filtra as sugestões de táxon ao criar a tarefa; “Sem táxon” serve para reuniões, coletas e triagens gerais (não pergunta o táxon e não entra no ritmo). O campo extra aparece na tarefa para você completar (ex.: “Fotografar habitus · posição: lateral”).", t: "note" }];
-function mdSave(m, v) { if (!v.n) { toast("Informe o nome"); return false; } return Object.assign(m, { n: v.n, c: v.c || "verde", lv: Object.keys(LV).find(k => LV[k] === v.lv) || "", ex: v.ex, ms: v.ms ? 1 : 0, b: v.b ? 1 : 0 }); }
+const mdForm = [{ k: "n", l: "Nome" }, { k: "c", l: "Cor", t: "cor" }, { k: "lv", l: "Em que nível de táxon", t: "sel", o: Object.values(LV) }, { k: "ex", l: "Campo extra (opcional): o nome do campo", ph: "posição, seção, lâmina…" }, { k: "sc", l: "Subcategorias (opcional), separadas por vírgula", ph: "Reunião, Aula, Banca…" }, { k: "ms", l: "Em várias sessões (cada vez que trabalhar, marca uma parte; termina quando você concluir)", t: "chk" }, { k: "b", l: "Tarefa de bancada (ocupa vaga nos dias de museu e entra nos movimentos em conjunto)", t: "chk" }, { k: "x", l: "O nível filtra as sugestões de táxon ao criar a tarefa; “Sem táxon” serve para reuniões, coletas e triagens gerais (não pergunta o táxon e não entra no ritmo). O campo extra aparece na tarefa para você completar (ex.: “Fotografar habitus · posição: lateral”).", t: "note" }];
+function mdSave(m, v) { if (!v.n) { toast("Informe o nome"); return false; } return Object.assign(m, { n: v.n, c: v.c || "verde", lv: Object.keys(LV).find(k => LV[k] === v.lv) || "", ex: v.ex, sc: scList(v.sc), ms: v.ms ? 1 : 0, b: v.b ? 1 : 0 }); }
+// [v1.1.4] subcategorias digitadas "Reunião, Aula" → ["Reunião", "Aula"] (sem repetir)
+function scList(s) { const R = []; String(s || "").split(/[,;]/).map(x => x.trim()).filter(Boolean).forEach(x => { if (!R.some(y => y.toLowerCase() === x.toLowerCase())) R.push(x); }); return R; }
 // editor de sequência (etapas em ordem, mudadas com ▲ ▼ ✕)
 let SQ = null;
 function sqR() {
@@ -650,14 +655,14 @@ const escForm = [{ k: "n", l: "Nome", ph: "Trabalho" }, { k: "pat", l: "Ciclo: u
 // NT = o que está sendo preenchido na janela
 //   sel: "m:id" (modelo), "s:id" (sequência) ou "livre"; t: texto livre; ex: campo extra;
 //   tx: táxon escolhido; q: busca de táxon; d: data; nt: nota; sx: campos extras das etapas; sd: datas das etapas;
-//   nw: táxon novo sendo criado
+//   nw: táxon novo sendo criado; sb: subcategoria; nsb: caixa "nova subcategoria" aberta; nsbv: o que foi digitado nela
 // =====================================================================
 let NT = null;
-function novaTarefa(o) { o = o || {}; NT = { id: "", sel: "", t: "", ex: "", tx: o.tx || "", q: "", d: o.d != null ? o.d : today(), nt: "", sx: {}, sd: {}, nw: null, ms: 0, ps: [] }; ntR(); }
+function novaTarefa(o) { o = o || {}; NT = { id: "", sel: "", sb: "", nsb: 0, nsbv: "", t: "", ex: "", tx: o.tx || "", q: "", d: o.d != null ? o.d : today(), nt: "", sx: {}, sd: {}, nw: null, ms: 0, ps: [] }; ntR(); }
 function editarTarefa(id) {
   const t = S.tk.find(x => x.id === id); if (!t) return;
   const tx0 = txG(t.tx);
-  NT = { id, sel: t.md && mdG(t.md) ? "m:" + t.md : "livre", t: t.md && mdG(t.md) ? "" : (t.t || tkTit(t)), ex: t.ex || "", tx: tx0 ? t.tx : "", q: !tx0 && t.txn ? t.txn : "", d: t.dn ? (t.dc || t.d || "") : (t.d || ""), nt: t.nt || "", sx: {}, sd: {}, nw: null, ms: t.ms ? 1 : 0, ps: (t.ps || []).slice().sort() };
+  NT = { id, sel: t.md && mdG(t.md) ? "m:" + t.md : "livre", sb: t.sb || "", nsb: 0, nsbv: "", t: t.md && mdG(t.md) ? "" : (t.t || tkTit(t)), ex: t.ex || "", tx: tx0 ? t.tx : "", q: !tx0 && t.txn ? t.txn : "", d: t.dn ? (t.dc || t.d || "") : (t.d || ""), nt: t.nt || "", sx: {}, sd: {}, nw: null, ms: t.ms ? 1 : 0, ps: (t.ps || []).slice().sort() };
   ntR();
 }
 // nível de táxon do modelo escolhido (filtra as sugestões)
@@ -690,6 +695,7 @@ function ntR() {
     if (k === "livre") h += `<label>Tarefa<input data-nt="t" value="${esc(NT.t)}" placeholder="Pedir empréstimo ao museu"></label>`;
   }
   const mm = seq ? mdG(t.md) : m;
+  if (m && !seq) h += sbBox(m);   // [v1.1.4] subcategoria do modelo
   if (mm && mm.ex) h += `<label>${esc(cap1(mm.ex))}<input data-nt="ex" value="${esc(NT.ex)}"></label>`;
   if (nivel() !== "n") h += `<div class="flb">Em quê <small>${seq ? "(vale para todas as etapas)" : "(opcional)"}</small></div><div id="txbox">${txBox()}</div>`;   // [v1.0.3] sem táxon: não pergunta
   if (NT.d && (escLs(NT.d).length || feriado(NT.d) || isMu(NT.d))) h += `<div class="dch">${diaChips(NT.d)}</div>`;
@@ -708,6 +714,13 @@ function ntR() {
   h += `<div class="r"><button class="pri" data-a="ntok">${ed ? "Salvar" : "Adicionar"}</button>${ed ? '<button class="dng" data-a="ntdel">Excluir</button>' : ""}<button class="sec" data-a="cfno">Cancelar</button></div>`;
   openM(h);
 }
+// [v1.1.4] SUBCATEGORIAS: escolher uma (tocar de novo tira) ou criar outra, que fica guardada no modelo
+function sbBox(m) {
+  const L = (m.sc || []).slice(); if (NT.sb && !L.includes(NT.sb)) L.push(NT.sb);   // subcategoria antiga, já tirada do modelo
+  const nv = NT.nsb ? `<div class="r nsb"><input data-nt="nsbv" value="${esc(NT.nsbv)}" placeholder="Nome da subcategoria"><button class="sec" data-a="ntsbok">Criar</button></div>` : "";
+  if (!L.length && !NT.nsb) return `<div class="r end sbl"><button class="lnk" data-a="ntsbn">+ Subcategoria</button></div>`;
+  return `<div class="flb">Subcategoria <small>(opcional)</small></div><div class="pick sbp">${L.map(x => `<button class="pc sb${NT.sb === x ? " on" : ""}" data-a="ntsb" data-i="${esc(x)}">${esc(x)}</button>`).join("")}${NT.nsb ? "" : `<button class="pc seq" data-a="ntsbn">+ Nova</button>`}</div>${nv}`;
+}
 // aplica o que foi mudado na janela "Editar tarefa" (sem fechar); devolve false se faltar algo
 function ntEdita() {
   if (nivel() === "n") { NT.tx = ""; NT.q = ""; }   // [v1.0.3] modelo sem táxon
@@ -715,7 +728,7 @@ function ntEdita() {
   if (k === "livre" && !NT.t.trim()) { toast("Escreva a tarefa"); return false; }
   const t = S.tk.find(y => y.id === NT.id); if (!t) return false;
   const keep = !x && t.txn && NT.q.trim() === t.txn;   // táxon excluído: mantém o nome guardado
-  if (!t.gr) { t.md = k === "m" ? id : ""; t.t = k === "livre" ? NT.t.trim() : ""; t.tx = NT.tx; t.txn = keep ? t.txn : txn; }
+  if (!t.gr) { t.md = k === "m" ? id : ""; t.sb = k === "m" ? NT.sb : ""; t.t = k === "livre" ? NT.t.trim() : ""; t.tx = NT.tx; t.txn = keep ? t.txn : txn; }
   else if (t.tx !== NT.tx && !keep) etapas(t).forEach(y => { y.tx = NT.tx; y.txn = txn; });   // táxon vale para a sequência toda
   t.ex = NT.ex.trim(); t.nt = NT.nt.trim();
   if (!t.dn) { t.ms = NT.ms ? 1 : 0; t.ps = NT.ps.slice(); }   // [v1.1]
@@ -801,8 +814,18 @@ const A = {
     if (P.back) P.back(); else closeM(); toast(msg, snap);
   },
   psno() { const b = PS && PS.back; PS = null; if (b) b(); else closeM(); },
-  ntsel(el) { NT.sel = el.dataset.i; if (NT.sel === "livre") NT.ex = ""; if (!NT.id) { const m = NT.sel.startsWith("m:") && mdG(NT.sel.slice(2)); NT.ms = m && m.ms ? 1 : 0; } ntR(); },
+  ntsel(el) { NT.sel = el.dataset.i; { const m = NT.sel.startsWith("m:") && mdG(NT.sel.slice(2)); if (!m || !(m.sc || []).includes(NT.sb)) NT.sb = ""; NT.nsb = 0; NT.nsbv = ""; } if (NT.sel === "livre") NT.ex = ""; if (!NT.id) { const m = NT.sel.startsWith("m:") && mdG(NT.sel.slice(2)); NT.ms = m && m.ms ? 1 : 0; } ntR(); },
   ntms(el) { NT.ms = el.checked ? 1 : 0; },
+  // [v1.1.4] subcategoria: escolher, abrir a caixa de nova e criar (vai para a lista do modelo)
+  ntsb(el) { NT.sb = NT.sb === el.dataset.i ? "" : el.dataset.i; ntR(); },
+  ntsbn() { NT.nsb = 1; NT.nsbv = ""; ntR(); const i = $("#modal [data-nt=nsbv]"); if (i) i.focus(); },
+  ntsbok() {
+    const m = mdG(NT.sel.slice(2)), n = NT.nsbv.trim(); if (!m || !NT.sel.startsWith("m:")) return;
+    if (!n) return toast("Escreva o nome da subcategoria");
+    m.sc = m.sc || []; const ja = m.sc.find(x => x.toLowerCase() === n.toLowerCase());
+    if (!ja) m.sc.push(n); NT.sb = ja || n; NT.nsb = 0; NT.nsbv = ""; save(); ntR();
+    if (!ja) toast("Subcategoria criada em “" + m.n + "”");
+  },
   psrm(el) { NT.ps.splice(+el.dataset.i, 1); ntR(); },
   dpk(el) { const i = el.querySelector("input"); if (!i) return; try { i.showPicker(); } catch (e) { i.style.pointerEvents = "auto"; i.focus(); i.click(); } },   // abre o calendário
   ntclr() { NT.d = ""; ntR(); },
@@ -827,7 +850,7 @@ const A = {
       return done(msg);
     }
     const nid = uid();
-    S.tk.push({ id: nid, ms: NT.ms ? 1 : 0, ps: [], md: k === "m" ? id : "", t: k === "livre" ? NT.t.trim() : "", ex: NT.ex.trim(), tx: NT.tx, txn, d: NT.d, nt: NT.nt.trim(), dn: 0, dc: "" });
+    S.tk.push({ id: nid, ms: NT.ms ? 1 : 0, ps: [], md: k === "m" ? id : "", sb: k === "m" ? NT.sb : "", t: k === "livre" ? NT.t.trim() : "", ex: NT.ex.trim(), tx: NT.tx, txn, d: NT.d, nt: NT.nt.trim(), dn: 0, dc: "" });
     if (NT.d && isMu(NT.d)) { save(); render(); if (muAsk(NT.d, [nid], "Tarefa criada", null)) return; }
     done("Tarefa criada");
   },
@@ -938,7 +961,7 @@ const A = {
   addMd() { form("Novo modelo", mdForm, { c: "verde", lv: LV.s }, v => { const m = mdSave({ id: uid() }, v); if (m) { S.md.push(m); done("Modelo criado"); } }); },
   emd(el) {
     const m = mdG(el.dataset.i);
-    form("Editar modelo", mdForm, { n: m.n, c: m.c, lv: LV[m.lv || ""], ex: m.ex, ms: m.ms, b: m.b }, v => { if (mdSave(m, v)) done("Modelo salvo"); }, () => {
+    form("Editar modelo", mdForm, { n: m.n, c: m.c, lv: LV[m.lv || ""], ex: m.ex, sc: (m.sc || []).join(", "), ms: m.ms, b: m.b }, v => { if (mdSave(m, v)) done("Modelo salvo"); }, () => {
       const n = S.tk.filter(t => t.md === m.id).length;
       conf(`Excluir o modelo “${m.n}”?${n ? " " + pl(n, "tarefa usa", "tarefas usam") + " este modelo: continuam, com o nome como texto." : ""} Ele também sai das sequências.`, "Excluir", () => rm("Modelo excluído", () => {
         S.tk.forEach(t => { if (t.md === m.id) { t.t = m.n; t.c = m.c; t.md = ""; } });
@@ -987,7 +1010,7 @@ function ordR() {
 function copiar(v) {
   if (!v || !NT || !NT.id || !ntEdita()) return;   // guarda antes o que foi mudado na janela
   const t = S.tk.find(x => x.id === NT.id), snap = JSON.stringify(S); if (!t) return;
-  const c = { id: uid(), md: t.md, t: t.md && mdG(t.md) ? "" : (t.t || tkTit(t)), c: t.c, ex: t.ex, tx: t.tx, txn: t.txn, d: v, nt: t.nt, dn: 0, dc: "", ms: t.ms ? 1 : 0, ps: [] };
+  const c = { id: uid(), md: t.md, sb: t.sb || "", t: t.md && mdG(t.md) ? "" : (t.t || tkTit(t)), c: t.c, ex: t.ex, tx: t.tx, txn: t.txn, d: v, nt: t.nt, dn: 0, dc: "", ms: t.ms ? 1 : 0, ps: [] };
   S.tk.push(c); save(); render();
   const msg = "Copiada para " + fmtL(v);
   if (banc(c) && isMu(v) && muAsk(v, [c.id], msg, null)) return;
@@ -1068,6 +1091,7 @@ document.addEventListener("keydown", e => {
   const el = e.target;
   if (el.tagName === "TEXTAREA" || el.tagName === "BUTTON" || el.tagName === "SELECT") return;
   if (el.id === "txq") { const s = $("#txs .sug"); if (s) { e.preventDefault(); s.click(); } return; }   // busca de táxon: escolhe o 1º
+  if (el.dataset && el.dataset.nt === "nsbv") { e.preventDefault(); A.ntsbok(); return; }   // [v1.1.4] nova subcategoria
   if (el.dataset && el.dataset.nw) { const b = $("#modal [data-a=nwok]"); if (b) { e.preventDefault(); b.click(); } return; }   // táxon novo
   const b = $("#modal [data-a=cfok]") || $("#modal .pri"); if (b) { e.preventDefault(); if (el.blur) el.blur(); b.click(); }
 });
